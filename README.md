@@ -1,0 +1,143 @@
+# Job Finder
+
+A job-search assistant that runs on your own computer. It searches **Indeed, LinkedIn, Glassdoor** and companies' own career sites (**Workday, Greenhouse, Lever, Ashby**) in one go, scores every posting against your CV and preferences, and helps you tailor your CV for the jobs worth applying to. It never applies on your behalf.
+
+**On a real search, only 1 in 5 jobs the sites returned was relevant. Job Finder narrowed 257 results to a list in which 19 out of 20 were** ([evaluation](#evaluation)).
+
+![Find jobs: matching jobs on the left, the selected job's details and fit on the right](docs/screenshots/find-jobs.png)
+
+## Try it
+
+```bash
+pip install -r requirements.txt
+python -m app --demo
+```
+
+The demo opens with a fictional candidate and made-up jobs. Searches return sample results without going online, and it never touches real data. On Windows, double-click **`Try the demo.bat`**.
+
+## Features
+
+- **One search, many sites.** Queries several job boards and company career pages in parallel, and lists a job posted on several sites only once.
+- **Any period.** Last 24 hours, last week, last month, or *since your last search*, with new jobs marked **NEW**.
+- **Precise title rules.** Titles you'd take (*Software* or *IT*) plus words every title must contain (*Intern / Co-op*), combined into the right search queries. General titles like "Engineering Intern" get a second look at the description.
+- **A match score you can read.** Each job shows which of your skills it mentions and what else was checked: experience, pay against your minimum, location. Anything filtered out says why and is one click away.
+- **Location you can trust.** Jobs near your city within your radius, plus remote jobs that are *actually* remote (see [engineering notes](#engineering-notes)).
+- **Honest CV tailoring.** Rewrites your CV for a posting using only facts from your CV, lists the gaps instead of inventing them, and exports Word or PDF. Works through the Claude API, or with a Claude subscription via a ready-to-paste message.
+- **Comfortable to use.** Split view with keyboard navigation, cancellable searches, saved jobs, and "start fresh".
+
+| Tailored CV with fit summary | Profile and preferences |
+|---|---|
+| ![Tailored CV](docs/screenshots/tailored-cv.png) | ![Profile](docs/screenshots/profile.png) |
+
+## Evaluation
+
+How well do the filters work? All 257 jobs from a real search (student software/IT roles near Ottawa, plus remote) were labelled relevant or not, independently of the app's rules ([method](eval/README.md#the-data)), and compared with what the app shows. Precision is the share of shown jobs that are relevant; recall is the share of relevant jobs that are shown.
+
+| | Jobs shown | Precision | Recall | F1 |
+|---|---:|---:|---:|---:|
+| Everything the sites returned | 257 | 21% | 100% | 0.35 |
+| Job Finder without the rules in the engineering notes | 29 | 76% | 41% | 0.53 |
+| **Job Finder now** (*Intern / Co-op*) | 40 | **95%** | **70%** | **0.81** |
+| ... with four more titles | 50 | 94% | 87% | 0.90 |
+
+The evaluation also measures each rule on its own. The biggest single gain, a second look at the description for general titles, came out of this evaluation: it lifted recall from 41% to 70% while precision went *up*. Full method, ablations, what's still missed, and limitations are in [`eval/`](eval/README.md).
+
+## How it works
+
+```mermaid
+flowchart LR
+    P[Profile and CV] --> Q[Search queries]
+    Q --> B[Job boards<br/>Indeed, LinkedIn, Glassdoor]
+    Q --> C[Company career pages<br/>Workday, Greenhouse, Lever, Ashby]
+    B --> M[Merge and de-duplicate]
+    C --> M
+    M --> DB[(SQLite)]
+    DB --> S[Score and filter<br/>title, skills, experience, pay, location]
+    S --> UI[Web page<br/>list and details]
+    UI --> T[Tailor CV<br/>Claude]
+    T --> W[Word or PDF]
+```
+
+- **Backend:** Python, FastAPI, SQLite. Searches run in a background thread that the page polls for progress. Job boards are queried through [JobSpy](https://github.com/speedyapply/JobSpy), company career pages through their public job feeds.
+- **Frontend:** plain HTML, CSS and JavaScript, no build step.
+- **AI:** the Claude API with structured outputs (a typed CV schema) and prompt caching of the CV across postings.
+- **Quality:** 91 automated tests (pytest), linting (Ruff), and an evaluation against hand-labelled data, with tests and linting run on Windows and Linux by GitHub Actions on every push.
+
+## Getting started
+
+**Windows:** double-click `Start Job Finder.bat`. It sets up its own Python environment on first run and opens the app at http://127.0.0.1:8765.
+
+**Any platform:**
+
+```bash
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python -m app
+```
+
+Then add your CV and preferences under **Profile & CV**, and search. The [user guide](docs/user-guide.md) explains every option. An API key is optional: copy `.env.example` to `.env` and add `ANTHROPIC_API_KEY` for automatic CV reading and tailoring.
+
+## Running the tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest          # 91 tests, about 5 seconds, no network needed
+ruff check .
+```
+
+The job sites are replaced by fakes in the tests, so they run offline and never depend on a live site.
+
+## Engineering notes
+
+Some of the problems that came up while building this, and how they were solved:
+
+- **Job sites' "remote" filter isn't reliable.** Asking LinkedIn for remote jobs in Canada also returned office jobs in Toronto, Vancouver and Calgary, and they were all being shown as remote. Remote results are now verified against the site's own flag, the location and title, and clear statements in the description ("fully remote", *télétravail complet*, "Work location: Remote"). A role described as hybrid or in-office wins over company boilerplate such as "the flexibility to work remotely".
+- **Word matching needs word boundaries.** "Intern" matched "International" and "IT" matched "Cybersecurity". Titles are now matched as whole words, accepting plurals and "-ship" (Internship) and common abbreviations (Sr., SW).
+- **General titles hide good jobs.** "Engineering Intern" or "Cloud Engineer Intern" don't say *Software*, so they were filtered out. Now, if the first 3,000 characters of the description mention your titles at least 3 times, the job counts as a partial match. Short acronyms like *IT* only count in capitals, because otherwise the word "it" matches everywhere, a trap the evaluation caught.
+- **Measure, don't guess.** Every matching rule can be switched off in the [evaluation](eval/README.md) to see what it's worth. Two rules turned out to make no difference on that search, and the write-up says so.
+- **The same job on several sites.** Each posting gets an id from its normalised title, company and city, so "Toronto, ON" and "Toronto, Ontario, Canada" are recognised as the same job and their details merged.
+- **Long-running work in a web app.** A search can take a minute, so it runs in the background and the page polls for progress. Cancelling takes effect within half a second, using a `threading.Event` checked between `concurrent.futures.wait(..., FIRST_COMPLETED)` calls. Searches cut off by closing the app are marked *interrupted* on the next start, and the page resumes a search at most once, which fixed a bug where it flickered between states.
+- **Safe updates.** Starting the app while an old copy is running asks the old copy to shut down, but never while it's in the middle of a search, and the page warns when the running program is older than the page.
+- **Untrusted text.** Job descriptions are scraped from the web, so the page builds DOM nodes from them (including a small Markdown renderer) and never inserts them as HTML.
+- **Honest AI output.** The tailoring prompt forbids inventing employers, dates, skills or metrics, keeps job titles and dates unchanged, and returns unmet requirements as a separate list of gaps.
+
+## Project structure
+
+```
+app/
+  main.py            web API (FastAPI)
+  search.py          background searches: progress, cancelling, merging
+  matching.py        scoring and filters: titles, skills, experience, pay, location
+  ai.py              Claude: CV reading, tailoring, Copy for Claude message
+  demo.py            demo mode: sample data and offline searches
+  db.py              SQLite storage
+  cv_reader.py       PDF / Word / text CV reading
+  cv_export.py       Word and printable CV export
+  sources/           job boards (JobSpy) and company career pages
+static/              the web page (HTML, CSS, JavaScript)
+eval/                evaluation: labels, settings, scripts and results
+tests/               pytest suite
+docs/                user guide and screenshots
+```
+
+## Privacy and responsible use
+
+Everything runs locally. Your profile, CV and search history stay in `data/` on your computer (and out of git). Job sites receive only search terms and a location. Your CV goes to the Claude API only when you use the AI features.
+
+Some job sites' terms restrict automated access. This is a personal tool: keep result counts modest and don't run it as a public service.
+
+## Roadmap
+
+- Application tracker (saved → applied → interview → offer)
+- Matching by meaning, not just keywords (local embeddings), measured with the same evaluation
+- Scheduled searches with notifications for strong new matches
+- A second labelled search to confirm the evaluation results
+
+## Acknowledgements
+
+Built with the help of [Claude Code](https://claude.com/claude-code). Job board access via [JobSpy](https://github.com/speedyapply/JobSpy).
+
+## License
+
+[MIT](LICENSE)

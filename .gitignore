@@ -1,0 +1,25 @@
+# Personal data: your CV, profile, search history and tailored CVs live here.
+data/
+# Evaluation snapshots of real job postings (third-party text) stay local.
+eval/data/
+*.db
+*.db-journal
+
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

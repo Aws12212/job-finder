@@ -1,0 +1,15 @@
+{
+  "titles": ["Software", "IT"],
+  "required_terms": ["Intern"],
+  "location": "Ottawa, ON",
+  "country": "canada",
+  "distance": 25,
+  "work_mode": "both",
+  "years_experience": 1,
+  "experience_months": 0,
+  "exclude_keywords": ["Senior"],
+  "skills": ["C++", "Python", "React Native", "JavaScript", "Mobile app development"],
+  "min_salary": null,
+  "salary_interval": "yearly",
+  "hide_no_salary": false
+}

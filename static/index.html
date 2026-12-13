@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Job Finder</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='2' y='7' width='20' height='14' rx='3' fill='%232f6b4f'/%3E%3Cpath d='M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2' stroke='%232f6b4f' stroke-width='2' fill='none'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,600&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css?v=10">
+</head>
+<body>
+<header class="mast">
+  <div class="word">Job Finder<small>Your search, listed plainly</small></div>
+  <nav class="links" aria-label="Sections">
+    <button data-nav="search" class="on">Find jobs</button>
+    <button data-nav="saved">Saved <span id="savedCount" class="cnt"></span></button>
+    <button data-nav="tailored">Tailored CVs <span id="tailoredCount" class="cnt"></span></button>
+    <button data-nav="profile">Profile &amp; CV</button>
+  </nav>
+  <div id="aiStatus" class="pill"></div>
+</header>
+<div id="demoBanner" class="demo-banner hidden">
+  <b>You're trying the demo.</b> The CV and jobs are made up, searches don't go online, and nothing here touches real data.
+</div>
+<div id="updateBanner" class="update-banner hidden" role="alert">
+  <b>Job Finder was updated, so it needs a restart.</b> Close the black Job Finder window, then open <b>Start Job Finder.bat</b> again.
+  Until you do, new settings won't be saved and searches use the old rules.
+</div>
+
+<main>
+  <!-- ============ FIND JOBS ============ -->
+  <section id="tab-search" class="tab active">
+    <div class="hero">
+      <div class="eyebrow" id="heroEyebrow"></div>
+      <h1 id="heroTitle"></h1>
+      <p class="lead" id="searchSummary"></p>
+      <div class="bar">
+        <div class="pills" id="periods" role="group" aria-label="Show jobs posted">
+          <button data-period="day">Last 24 hours</button>
+          <button data-period="week" class="active">Last week</button>
+          <button data-period="month">Last month</button>
+          <button data-period="since_last">Since last search</button>
+        </div>
+        <button id="searchBtn" class="go">Find jobs</button>
+        <span id="periodHint"></span>
+        <button id="freshBtn" class="ghost small" title="Delete past searches and the jobs found, so the next search starts on a clean sheet">Start fresh</button>
+      </div>
+    </div>
+
+    <div id="progress" class="progress hidden">
+      <div class="progress-head"><span class="spinner"></span><span id="progressText">Searching…</span>
+        <button id="cancelSearch" class="small" title="Stop now and keep the jobs found so far">Cancel search</button></div>
+      <div class="progress-bar"><div id="progressFill"></div></div>
+      <ul id="progressLog"></ul>
+    </div>
+    <div id="sourceErrors" class="notice hidden"></div>
+
+    <div class="filters">
+      <span id="resultsMeta"></span>
+      <input id="filterText" type="search" placeholder="Filter by title, company or place">
+      <select id="sortBy" aria-label="Sort">
+        <option value="score">Best match</option>
+        <option value="date">Newest</option>
+        <option value="salary">Highest pay</option>
+      </select>
+      <label class="range">Min match <input type="range" id="minScore" min="0" max="90" step="5" value="0"> <b id="minScoreVal">0</b></label>
+      <label class="check"><input type="checkbox" id="onlyNew"> New only</label>
+      <label class="check"><input type="checkbox" id="showFiltered"> <span>Show filtered out (<span id="filteredCount">0</span>)</span></label>
+      <span class="keys"><kbd>↑</kbd> <kbd>↓</kbd> to move through jobs</span>
+    </div>
+
+    <div id="split" class="split">
+      <div id="jobList" class="list"></div>
+      <div id="jobDetail" class="detail"></div>
+    </div>
+    <div id="emptyState" class="empty hidden"></div>
+
+    <div id="selectionBar" class="selection-bar hidden">
+      <span id="selCount"></span>
+      <button id="tailorSelected" class="primary">Tailor automatically</button>
+      <button id="copySelected" title="Copies your CV, these jobs and tailoring instructions, to paste into Claude">Copy for Claude</button>
+      <button id="clearSel" class="ghost">Clear</button>
+    </div>
+  </section>
+
+  <!-- ============ PROFILE ============ -->
+  <section id="tab-profile" class="tab">
+    <div class="hero">
+      <div class="eyebrow">Profile &amp; CV</div>
+      <h1>What you're <em>looking for.</em></h1>
+      <p class="lead">Your CV and preferences decide what gets searched and how each job is scored. Everything saves as you type and stays on your computer.</p>
+    </div>
+    <div class="profile-grid">
+      <div class="card">
+        <h2>Your CV</h2>
+        <div id="dropzone" class="dropzone">
+          <div><b>Drop your CV here</b> or <label class="link">browse<input type="file" id="cvFile" accept=".pdf,.docx,.txt,.md" hidden></label></div>
+          <div class="hint">PDF, Word (.docx) or text file</div>
+        </div>
+        <div id="cvInfo" class="cv-info"></div>
+        <div class="row">
+          <button id="analyzeBtn">Read my CV with AI</button>
+          <span class="hint">Needs an API key. Suggests job titles and fills in your skills.</span>
+        </div>
+        <div id="suggestions"></div>
+        <details>
+          <summary>View or edit the CV text</summary>
+          <textarea id="cvText" rows="14" placeholder="Or paste your CV text here"></textarea>
+        </details>
+      </div>
+
+      <div class="card">
+        <h2>The jobs you want</h2>
+        <label class="field-label">Job titles: any of these <span class="hint">a job needs to match one of them, for example Developer or Security</span></label>
+        <div class="chips-input" id="titlesInput" data-placeholder="Type a title and press Enter"></div>
+        <label class="field-label">Must be in every title: all of these <span class="hint">optional, for example Intern. Use / for either word: Intern / Co-op</span></label>
+        <div class="chips-input" id="requiredInput" data-placeholder="Type a word and press Enter"></div>
+        <div id="queryPreview" class="query-preview"></div>
+        <label class="field-label">Your skills <span class="hint">used to score how well each job fits you</span></label>
+        <div class="chips-input" id="skillsInput" data-placeholder="Type a skill and press Enter"></div>
+        <div class="row2">
+          <label>Experience: years<input type="number" id="years" min="0" max="60" placeholder="0"></label>
+          <label>and months<input type="number" id="months" min="0" max="11" placeholder="0"></label>
+        </div>
+        <div class="hint" style="margin-top:6px">Jobs asking for more than 2 years beyond this are filtered out.</div>
+        <label class="field-label">Skip jobs whose title contains <span class="hint">for example Senior, Director, Intern</span></label>
+        <div class="chips-input" id="excludeInput" data-placeholder="Type a word and press Enter"></div>
+      </div>
+
+      <div class="card">
+        <h2>Where and pay</h2>
+        <div class="row2">
+          <label>City<input id="location" placeholder="Toronto, ON"></label>
+          <label>Country<select id="country"></select></label>
+        </div>
+        <div class="row2">
+          <label>Search radius
+            <select id="distance"><option value="5">5 miles</option><option value="10">10 miles</option><option value="25">25 miles</option><option value="50">50 miles</option><option value="100">100 miles</option></select>
+          </label>
+          <label>Work arrangement
+            <select id="workMode"><option value="both">My city and remote</option><option value="onsite">My city only</option><option value="remote">Remote only</option></select>
+          </label>
+        </div>
+        <div class="row2">
+          <label>Minimum pay<input type="number" id="minSalary" min="0" placeholder="60000"></label>
+          <label>Per<select id="salaryInterval"><option value="yearly">Year</option><option value="monthly">Month</option><option value="hourly">Hour</option></select></label>
+        </div>
+        <label class="check" style="margin-top:14px"><input type="checkbox" id="hideNoSalary"> Hide jobs that don't list pay</label>
+        <div class="hint">Many postings don't show pay, so they're kept unless you tick this.</div>
+      </div>
+
+      <div class="card">
+        <h2>Where to search</h2>
+        <div id="sitesList" class="sites"></div>
+        <label>Results per site, per job title
+          <select id="perSite"><option value="15">15</option><option value="25">25</option><option value="50">50</option><option value="100">100 (slow)</option></select>
+        </label>
+        <label class="field-label">Company career pages <span class="hint">Workday, Greenhouse, Lever or Ashby links, one per line</span></label>
+        <textarea id="companyPages" rows="4" placeholder="https://company.wd5.myworkdayjobs.com/Careers&#10;https://job-boards.greenhouse.io/company"></textarea>
+        <div id="companyPagesInfo" class="pages-info"></div>
+      </div>
+
+      <div class="card" id="apiCard">
+        <h2>Claude API key <span class="hint">optional</span></h2>
+        <p class="muted">You don't need a key: <b>Copy for Claude</b> on any job copies your CV and the posting so you can paste them into Claude and tailor with your Claude subscription.</p>
+        <p class="muted">A key lets the app read your CV and tailor it automatically, with Word downloads. It's billed separately from your subscription (roughly 10–20 US cents per tailored CV). Get one at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>; it's saved only in this app's <code>.env</code> file on your computer.</p>
+        <div class="row">
+          <input type="password" id="apiKey" placeholder="sk-ant-…" autocomplete="off">
+          <button id="saveKey">Save key</button>
+        </div>
+        <div id="keyStatus" class="hint" style="margin-top:6px"></div>
+      </div>
+    </div>
+    <div class="save-status" id="saveStatus"></div>
+  </section>
+
+  <!-- ============ TAILORED ============ -->
+  <section id="tab-tailored" class="tab">
+    <div class="hero">
+      <div class="eyebrow">Tailored CVs</div>
+      <h1>Your CVs, <em>fitted to each job.</em></h1>
+      <p class="lead">CVs tailored automatically with an API key are kept here, ready to download as Word or save as PDF.</p>
+    </div>
+    <div id="tailoredList" class="tailored-list"></div>
+  </section>
+</main>
+
+<div id="drawerBackdrop" class="backdrop hidden"></div>
+<aside id="drawer" class="drawer hidden" aria-hidden="true">
+  <div class="drawer-head">
+    <div>
+      <div id="drawerKicker" class="kicker"></div>
+      <h2 id="drawerTitle"></h2>
+      <div id="drawerSub" class="muted"></div>
+    </div>
+    <button id="drawerClose" class="icon" aria-label="Close">✕</button>
+  </div>
+  <div id="drawerBody" class="drawer-body"></div>
+</aside>
+
+<div id="toast" class="toast hidden"></div>
+<script src="/static/app.js?v=10"></script>
+</body>
+</html>

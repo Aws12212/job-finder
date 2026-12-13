@@ -1,0 +1,146 @@
+"""How well do Job Finder's filters pick out the jobs worth looking at?
+
+Runs the app's real matching code over a snapshot of a real search (eval/data/jobs.jsonl, see
+eval/snapshot.py) and compares what it shows with hand-made labels (eval/labels.csv).
+
+    python -m eval.evaluate              # tables in the terminal
+    python -m eval.evaluate --markdown   # tables for the README
+
+Precision: of the jobs shown, how many are relevant. Recall: of the relevant jobs, how many are shown.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import sys
+from collections import Counter
+from contextlib import ExitStack
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+
+from app import matching  # noqa: E402
+
+
+def load(snapshot: Path, labels: Path, profile: Path):
+    if not snapshot.exists():
+        sys.exit(f"No snapshot at {snapshot}. Create one with: python -m eval.snapshot")
+    jobs = {j["id"]: j for j in (json.loads(line) for line in snapshot.open(encoding="utf-8"))}
+    with labels.open(encoding="utf-8") as f:
+        relevant = {row["id"]: row["relevant"] == "1" for row in csv.DictReader(f)}
+    missing = set(jobs) - set(relevant)
+    if missing:
+        sys.exit(f"{len(missing)} jobs in the snapshot have no label (e.g. {next(iter(missing))}).")
+    return jobs, relevant, json.loads(profile.read_text(encoding="utf-8"))
+
+
+def _substring_match(term: str, job_title: str) -> bool:
+    """The original word matching: plain substrings, so "Intern" matched "International"."""
+    title = (job_title or "").lower()
+    return any(alt.lower() in title for alt in matching.alternatives(term))
+
+
+# Each fix, and how to switch it off again for comparison.
+FIXES = {
+    "remote check": lambda: [mock.patch.object(matching, "looks_remote", lambda *a: True)],
+    "whole-word matching": lambda: [mock.patch.object(matching, "term_in_title", _substring_match)],
+    "experience filter": lambda: [mock.patch.object(matching, "EXPERIENCE_SLACK", 999)],
+    "Sr./SW abbreviations": lambda: [mock.patch.object(
+        matching, "ABBREVIATIONS", {k: v for k, v in matching.ABBREVIATIONS.items() if k not in ("sr", "sw", "jr")})],
+    "description check for general titles": lambda: [mock.patch.object(matching, "DESCRIPTION_MENTIONS", 10**9)],
+}
+
+
+def run(jobs: dict, relevant: dict, profile: dict | None, without: tuple[str, ...] = ()) -> dict:
+    """Score every job; profile=None means "show everything the sites returned"."""
+    with ExitStack() as stack:
+        for fix in without:
+            for patch in FIXES[fix]():
+                stack.enter_context(patch)
+        shown, wrongly_hidden, missed = [], Counter(), []
+        for job_id, job in jobs.items():
+            ev = matching.evaluate(job, profile) if profile else {"filtered": None, "score": 0}
+            if not ev["filtered"]:
+                shown.append((ev["score"], job_id))
+            elif relevant[job_id]:
+                wrongly_hidden[ev["filtered"].split("“")[0].strip()] += 1
+                missed.append((job_id, ev["filtered"]))
+    hits = sum(relevant[i] for _, i in shown)
+    total_relevant = sum(relevant.values())
+    top10 = [i for _, i in sorted(shown, key=lambda s: -s[0])[:10]]
+    precision = hits / len(shown) if shown else 0.0
+    recall = hits / total_relevant if total_relevant else 0.0
+    return {
+        "shown": len(shown), "hits": hits, "precision": precision, "recall": recall,
+        "f1": 2 * precision * recall / (precision + recall) if precision + recall else 0.0,
+        "top10": sum(relevant[i] for i in top10) / len(top10) if top10 else 0.0,
+        "missed_because": wrongly_hidden,
+        "missed": missed,
+        "wrongly_shown": [i for _, i in shown if not relevant[i]],
+    }
+
+
+def table(rows: list[tuple[str, dict]], markdown: bool) -> str:
+    head = ["", "Jobs shown", "Relevant shown", "Precision", "Recall", "F1", "Top 10 precision"]
+    lines = []
+    for name, r in rows:
+        lines.append([name, str(r["shown"]), str(r["hits"]), f"{r['precision']:.0%}", f"{r['recall']:.0%}",
+                      f"{r['f1']:.2f}", f"{r['top10']:.0%}"])
+    if markdown:
+        out = ["| " + " | ".join(head) + " |", "|" + "|".join(["---"] + ["---:"] * (len(head) - 1)) + "|"]
+        out += ["| " + " | ".join(line) + " |" for line in lines]
+        return "\n".join(out)
+    widths = [max(len(x) for x in col) for col in zip(head, *lines, strict=True)]
+
+    def fmt(cells):
+        return "  ".join(c.ljust(w) if i == 0 else c.rjust(w) for i, (c, w) in enumerate(zip(cells, widths, strict=True)))
+
+    return "\n".join([fmt(head), "  ".join("-" * w for w in widths)] + [fmt(line) for line in lines])
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--snapshot", type=Path, default=HERE / "data" / "jobs.jsonl")
+    parser.add_argument("--labels", type=Path, default=HERE / "labels.csv")
+    parser.add_argument("--profile", type=Path, default=HERE / "profile.json")
+    parser.add_argument("--markdown", action="store_true", help="print Markdown tables")
+    parser.add_argument("--details", action="store_true", help="list the jobs it gets wrong")
+    args = parser.parse_args()
+
+    jobs, relevant, profile = load(args.snapshot, args.labels, args.profile)
+    coop = {**profile, "required_terms": ["Intern / Co-op"]}
+    broader = {**coop, "titles": [*profile["titles"], "Developer", "Firmware", "Linux", "Security"]}
+    print(f"{len(jobs)} jobs, {sum(relevant.values())} labelled relevant.\n")
+
+    settings = [
+        ("Everything the sites returned", run(jobs, relevant, None)),
+        ("Job Finder, must-have word: Intern", run(jobs, relevant, profile)),
+        ("Job Finder, must-have word: Intern / Co-op", run(jobs, relevant, coop)),
+        ("... plus titles Developer, Firmware, Linux, Security", run(jobs, relevant, broader)),
+    ]
+    print("Settings\n" + table(settings, args.markdown) + "\n")
+
+    best = settings[2][1]
+    ablations = [("All fixes (Intern / Co-op)", best)]
+    ablations += [(f"Without the {fix}", run(jobs, relevant, coop, (fix,))) for fix in FIXES]
+    ablations.append(("Without any of these fixes", run(jobs, relevant, coop, tuple(FIXES))))
+    print("What each fix is worth\n" + table(ablations, args.markdown) + "\n")
+
+    if best["missed_because"]:
+        print("Relevant jobs still hidden, and why:")
+        for reason, n in best["missed_because"].most_common():
+            print(f"  {n:3}  {reason}")
+    if args.details:
+        print("\nHidden but relevant:")
+        for job_id, reason in sorted(best["missed"], key=lambda m: jobs[m[0]]["title"]):
+            print(f"  {jobs[job_id]['title'][:70]:70}  {reason}")
+        print("\nShown but not relevant:")
+        for job_id in best["wrongly_shown"]:
+            print(f"  {jobs[job_id]['title'][:70]:70}  {jobs[job_id]['location']}")
+
+
+if __name__ == "__main__":
+    main()
