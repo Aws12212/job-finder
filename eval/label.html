@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Label jobs</title>
+<style>
+  :root { --ink: #20211c; --soft: #66675e; --line: #e4e1d6; --fern: #2f6b4f; --clay: #b5543a; color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fbfaf6; color: var(--ink); font: 15px/1.6 "Segoe UI", system-ui, sans-serif; }
+  .hidden { display: none !important; }
+  header { position: sticky; top: 0; background: #fbfaf6; border-bottom: 1px solid var(--line); padding: 14px 24px; }
+  .in { max-width: 860px; margin: 0 auto; }
+  .bar { height: 6px; border-radius: 6px; background: #ece9de; overflow: hidden; margin-top: 8px; }
+  .bar div { height: 100%; width: 0; background: var(--fern); }
+  main { padding: 24px 24px 190px; }
+  details { border: 1px solid var(--line); border-radius: 10px; background: #fff; padding: 10px 16px; margin-bottom: 26px; }
+  summary { cursor: pointer; font-weight: 600; }
+  h1 { font: 600 30px/1.2 Georgia, serif; margin: 0 0 6px; }
+  .sub { color: var(--soft); }
+  #answer { font-weight: 600; margin-top: 8px; min-height: 24px; }
+  #description { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 18px; border-top: 1px solid var(--line); padding-top: 18px; }
+  footer { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid var(--line); padding: 14px 24px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  button { font: inherit; font-weight: 600; border: 1px solid #cfcab9; background: #fff; border-radius: 30px; padding: 10px 20px; cursor: pointer; }
+  button:hover { border-color: var(--ink); }
+  button:disabled { opacity: .5; cursor: default; }
+  .yes { background: var(--fern); border-color: var(--fern); color: #fff; }
+  .no { background: var(--clay); border-color: var(--clay); color: #fff; }
+  kbd { font: 12px Consolas, monospace; border: 1px solid currentColor; border-radius: 4px; padding: 0 5px; margin-left: 6px; opacity: .8; }
+  input { flex: 1; min-width: 220px; font: inherit; border: 1px solid #cfcab9; border-radius: 8px; padding: 9px 12px; }
+  pre { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px; overflow-x: auto; font: 13px/1.5 Consolas, monospace; }
+  #error { color: var(--clay); font-weight: 600; }
+</style>
+</head>
+<body>
+<header><div class="in"><b id="progress">Loading…</b><div class="bar"><div id="fill"></div></div></div></header>
+<main class="in">
+  <details open>
+    <summary>When is a job relevant? All four must be true</summary>
+    <ol>
+      <li>It's a <b>student role</b>: internship, co-op, student position or <i>stage</i>.</li>
+      <li>It's in <b>software or IT</b>: the main work is writing, testing or running software or IT systems. Hardware and chip validation don't count.</li>
+      <li>It's in the <b>Ottawa area</b> (including Kanata and Gatineau), or <b>really remote</b> and open to someone in Ontario.</li>
+      <li>It <b>doesn't ask for far more experience</b> than a student has.</li>
+    </ol>
+    <p class="sub">Judge the posting itself. If you have to make a close call, write why in the note. What Job Finder thinks is hidden on purpose.</p>
+  </details>
+  <section id="job">
+    <h1 id="title"></h1>
+    <div class="sub" id="sub"></div>
+    <div id="answer"></div>
+    <div id="description"></div>
+  </section>
+  <section id="finished" class="hidden">
+    <h1>Every job has an answer.</h1>
+    <p>Use Back if you want to change one. Once you've seen the results, leave your answers as they are: changing them afterwards would spoil the test.</p>
+    <button id="show" class="yes">Show the results</button>
+    <pre id="results" class="hidden"></pre>
+  </section>
+</main>
+<footer><div class="in">
+  <div class="row" style="margin-bottom:10px"><input id="note" maxlength="300" placeholder="Note, for close calls (optional)" aria-label="Note"></div>
+  <div class="row">
+    <button id="yes" class="yes">Relevant<kbd>R</kbd></button>
+    <button id="no" class="no">Not relevant<kbd>N</kbd></button>
+    <button id="skip">Decide later<kbd>S</kbd></button>
+    <button id="back">Back<kbd>←</kbd></button>
+    <span id="error" role="alert"></span>
+  </div>
+</div></footer>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+let jobs = [], current = -1, busy = false;
+const visited = [];  // for Back
+
+const left = () => jobs.filter((j) => j.relevant === null).length;
+
+// The next job without an answer, starting after the current one and wrapping round to skipped ones.
+function nextOpen() {
+  for (let step = 1; step <= jobs.length; step++) {
+    const i = (current + step + jobs.length) % jobs.length;
+    if (jobs[i].relevant === null) return i;
+  }
+  return -1;
+}
+
+function show(i) {
+  current = i;
+  const done = jobs.length - left();
+  $("progress").textContent = `${done} of ${jobs.length} labelled`;
+  $("fill").style.width = `${(100 * done) / jobs.length}%`;
+  $("job").classList.toggle("hidden", i < 0);
+  $("finished").classList.toggle("hidden", i >= 0);
+  for (const id of ["yes", "no", "skip", "note"]) $(id).disabled = i < 0;
+  $("back").disabled = !visited.length;
+  $("error").textContent = "";
+  scrollTo(0, 0);
+  if (i < 0) { $("note").value = ""; return; }
+  const j = jobs[i];
+  // Postings come from the web: always inserted as text, never as HTML.
+  $("title").textContent = j.title;
+  $("sub").textContent = [j.company, j.location, j.job_type].filter(Boolean).join(" · ");
+  $("answer").textContent = j.relevant === null ? "" : `Your answer: ${j.relevant ? "relevant" : "not relevant"}`;
+  $("description").textContent = j.description || "This posting has no description. Judge it by the title, company and place.";
+  $("note").value = j.reason;
+}
+
+async function answer(relevant) {
+  if (busy || current < 0) return;
+  busy = true;
+  const j = jobs[current], reason = $("note").value.trim();
+  try {
+    const res = await fetch("/api/label", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: j.id, relevant, reason }),
+    });
+    if (!res.ok) throw new Error((await res.json()).detail);
+    Object.assign(j, { relevant, reason });
+    visited.push(current);
+    $("note").blur();
+    show(nextOpen());
+  } catch (err) {
+    $("error").textContent = `Not saved: ${err.message}. Is the Label jobs window still open?`;
+  } finally { busy = false; }
+}
+
+function skip() {
+  if (busy || current < 0) return;
+  visited.push(current);
+  show(nextOpen());
+}
+function back() { if (!busy && visited.length) show(visited.pop()); }
+
+$("yes").onclick = () => answer(true);
+$("no").onclick = () => answer(false);
+$("skip").onclick = skip;
+$("back").onclick = back;
+$("show").onclick = async () => {
+  const res = await fetch("/api/results");
+  const data = await res.json();
+  $("results").textContent = res.ok ? data.text : data.detail;
+  $("results").classList.remove("hidden");
+};
+document.addEventListener("keydown", (e) => {
+  if (e.target === $("note")) { if (e.key === "Enter" || e.key === "Escape") $("note").blur(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;  // holding a key must not label a row of jobs
+  const act = { r: () => answer(true), n: () => answer(false), s: skip, arrowleft: back }[e.key.toLowerCase()];
+  if (act) { e.preventDefault(); act(); }
+});
+
+fetch("/api/jobs").then((r) => r.json()).then((list) => { jobs = list; show(nextOpen()); })
+  .catch((err) => { $("progress").textContent = `Couldn't load the jobs: ${err.message}`; });
+</script>
+</body>
+</html>

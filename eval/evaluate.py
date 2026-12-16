@@ -5,6 +5,7 @@ eval/snapshot.py) and compares what it shows with hand-made labels (eval/labels.
 
     python -m eval.evaluate              # tables in the terminal
     python -m eval.evaluate --markdown   # tables for the README
+    python -m eval.evaluate --second     # the second evaluation, on jobs the rules weren't tuned on
 
 Precision: of the jobs shown, how many are relevant. Recall: of the relevant jobs, how many are shown.
 """
@@ -13,6 +14,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import sys
 from collections import Counter
 from contextlib import ExitStack
@@ -23,6 +25,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
 from app import matching  # noqa: E402
+from eval import second  # noqa: E402
 
 
 def load(snapshot: Path, labels: Path, profile: Path):
@@ -83,6 +86,40 @@ def run(jobs: dict, relevant: dict, profile: dict | None, without: tuple[str, ..
     }
 
 
+def interval(hits: int, total: int) -> tuple[float, float]:
+    """95% Wilson score interval: the range the true share plausibly lies in, given a sample this small."""
+    if not total:
+        return 0.0, 1.0
+    z, p = 1.96, hits / total
+    middle = (p + z * z / (2 * total)) / (1 + z * z / total)
+    half = z * math.sqrt(p * (1 - p) / total + z * z / (4 * total * total)) / (1 + z * z / total)
+    return max(0.0, middle - half), min(1.0, middle + half)
+
+
+def uncertainty(result: dict, total_relevant: int) -> str:
+    lines = []
+    for name, total in (("Precision", result["shown"]), ("Recall", total_relevant)):
+        low, high = interval(result["hits"], total)
+        share = f"{result['hits'] / total:.0%}" if total else "-"
+        lines.append(f"{name}: {share} ({result['hits']} of {total}), 95% interval {low:.0%} to {high:.0%}")
+    return "\n".join(lines)
+
+
+def report_second(markdown: bool = False) -> str:
+    """The second evaluation, with the settings the first one ended up recommending."""
+    jobs, relevant, profile = load(second.JOBS, second.LABELS, HERE / "profile.json")
+    coop = {**profile, "required_terms": ["Intern / Co-op"]}
+    info = json.loads(second.INFO.read_text(encoding="utf-8"))
+    result = run(jobs, relevant, coop)
+    rows = [("Everything the sites returned", run(jobs, relevant, None)), ("Job Finder (Intern / Co-op)", result)]
+    rows += [(f"Without the {fix}", run(jobs, relevant, coop, (fix,))) for fix in FIXES]
+    parts = [f"{len(jobs)} jobs not used in the first evaluation, {sum(relevant.values())} labelled relevant."]
+    if info["rules"] != second.rules_fingerprint():
+        parts.append("WARNING: the matching rules changed after these jobs were chosen. If that was because of these\n"
+                     "jobs, this no longer shows how the rules do on jobs they haven't seen.")
+    return "\n\n".join([*parts, table(rows, markdown), uncertainty(result, sum(relevant.values()))])
+
+
 def table(rows: list[tuple[str, dict]], markdown: bool) -> str:
     head = ["", "Jobs shown", "Relevant shown", "Precision", "Recall", "F1", "Top 10 precision"]
     lines = []
@@ -101,6 +138,10 @@ def table(rows: list[tuple[str, dict]], markdown: bool) -> str:
     return "\n".join([fmt(head), "  ".join("-" * w for w in widths)] + [fmt(line) for line in lines])
 
 
+def relevant_in(jobs: dict, relevant: dict) -> dict:
+    return {job_id: relevant[job_id] for job_id in jobs}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--snapshot", type=Path, default=HERE / "data" / "jobs.jsonl")
@@ -108,7 +149,11 @@ def main() -> None:
     parser.add_argument("--profile", type=Path, default=HERE / "profile.json")
     parser.add_argument("--markdown", action="store_true", help="print Markdown tables")
     parser.add_argument("--details", action="store_true", help="list the jobs it gets wrong")
+    parser.add_argument("--second", action="store_true", help="the second evaluation (labelled with eval.label)")
     args = parser.parse_args()
+    if args.second:
+        print(report_second(args.markdown))
+        return
 
     jobs, relevant, profile = load(args.snapshot, args.labels, args.profile)
     coop = {**profile, "required_terms": ["Intern / Co-op"]}
@@ -124,6 +169,14 @@ def main() -> None:
     print("Settings\n" + table(settings, args.markdown) + "\n")
 
     best = settings[2][1]
+    print("How sure that is (Intern / Co-op)\n" + uncertainty(best, sum(relevant.values())) + "\n")
+    # Some ads were found twice, once as "Aptiv" and once as "Aptiv plc".
+    once = {j["id"]: j for j in second.once_each(list(jobs.values()))}
+    print(f"Counting repeated ads once ({len(once)} jobs, {sum(relevant[i] for i in once)} relevant)\n"
+          + table([("Everything the sites returned", run(once, relevant_in(once, relevant), None)),
+                   ("Job Finder, must-have word: Intern / Co-op", run(once, relevant_in(once, relevant), coop))],
+                  args.markdown) + "\n")
+
     ablations = [("All fixes (Intern / Co-op)", best)]
     ablations += [(f"Without the {fix}", run(jobs, relevant, coop, (fix,))) for fix in FIXES]
     ablations.append(("Without any of these fixes", run(jobs, relevant, coop, tuple(FIXES))))

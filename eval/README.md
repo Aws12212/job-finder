@@ -56,7 +56,26 @@ With *Intern / Co-op*, 16 relevant jobs are hidden. 14 have titles without *Soft
 ## Limitations
 
 - One search, 257 jobs, one person's criteria. The description-check thresholds were chosen on this same data, so a second labelled search would be the honest next step.
+- Some ads are counted twice: at least 12 of the 257 rows repeat a job in the same city under a slightly different company name ("Aptiv" and "Aptiv plc"), 8 of them relevant. `eval.evaluate` also prints the results with each job counted once.
 - The labels encode one reading of "relevant", and the borderline calls are listed in the `reason` column.
+
+## The second evaluation
+
+The first 257 jobs can't show how well the rules do on jobs they weren't tuned on. The second evaluation can, as long as it's done fairly:
+
+- **New jobs only.** Jobs from the first evaluation are left out, and an ad found twice counts once.
+- **A random sample** of 200, so it isn't picked to look good.
+- **Blind labels.** One person labels every job by reading it. The page never shows what the app thinks, and the results stay hidden until the last answer.
+- **Frozen rules.** A fingerprint of the matching rules is stored with the sample, and the report warns if they were changed since.
+- **How sure it is.** The results come with a 95% interval, because 200 jobs can only narrow it down so far.
+
+To do it:
+
+1. In Job Finder, search for the same kind of jobs as the first time (titles *Software* and *IT*, must-have *Intern / Co-op*, Ottawa and remote) over the **last month**.
+2. Run `python -m eval.label`, or double-click `Label jobs.bat` on Windows. Press **R** for relevant, **N** for not relevant, **S** to decide later and **←** to go back. Every answer is saved, so you can stop and continue another time.
+3. After the last job, click **Show the results**, or run `python -m eval.evaluate --second`.
+
+The labels go to `labels-second.csv` and the details of the sample to `second.json`. Both belong in the repository, whatever the result is.
 
 ## Run it
 
@@ -66,4 +85,4 @@ python -m eval.evaluate            # the tables above
 python -m eval.evaluate --details  # which jobs are missed or wrongly shown
 ```
 
-To evaluate a new search, take a snapshot, then add a row to `labels.csv` for every job (the script tells you if any are missing).
+For the second evaluation, see above.

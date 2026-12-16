@@ -64,7 +64,7 @@ flowchart LR
 - **Backend:** Python, FastAPI, SQLite. Searches run in a background thread that the page polls for progress. Job boards are queried through [JobSpy](https://github.com/speedyapply/JobSpy), company career pages through their public job feeds.
 - **Frontend:** plain HTML, CSS and JavaScript, no build step.
 - **AI:** the Claude API with structured outputs (a typed CV schema) and prompt caching of the CV across postings.
-- **Quality:** 133 automated tests (pytest), linting (Ruff), and an evaluation against hand-labelled data, with tests and linting run on Windows and Linux by GitHub Actions on every push.
+- **Quality:** 151 automated tests (pytest), linting (Ruff), and an evaluation against hand-labelled data, with tests and linting run on Windows and Linux by GitHub Actions on every push.
 
 ## Getting started
 
@@ -85,7 +85,7 @@ Then add your CV and preferences under **Profile & CV**, and search. The [user g
 
 ```bash
 pip install -r requirements-dev.txt
-pytest          # 133 tests, about 10 seconds, no network needed
+pytest          # 151 tests, about 10 seconds, no network needed
 ruff check .
 ```
 
@@ -123,7 +123,7 @@ app/
   cv_export.py       Word and printable CV export
   sources/           job boards (JobSpy) and company career pages
 static/              the web page (HTML, CSS, JavaScript)
-eval/                evaluation: labels, settings, scripts and results
+eval/                evaluation: labels, settings, scripts, results and a labelling page
 tests/               pytest suite
 docs/                user guide and screenshots
 ```
