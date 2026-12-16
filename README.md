@@ -23,7 +23,10 @@ The demo opens with a fictional candidate and made-up jobs. Searches return samp
 - **A match score you can read.** Each job shows which of your skills it mentions and what else was checked: experience, pay against your minimum, location. Anything filtered out says why and is one click away.
 - **Location you can trust.** Jobs near your city within your radius, plus remote jobs that are *actually* remote (see [engineering notes](#engineering-notes)).
 - **Honest CV tailoring.** Rewrites your CV for a posting using only facts from your CV, lists the gaps instead of inventing them, and exports Word or PDF. Works through the Claude API, or with a Claude subscription via a ready-to-paste message.
-- **Comfortable to use.** Split view with keyboard navigation, cancellable searches, saved jobs, and "start fresh".
+- **Application tracker.** Follow each job from saved to applied, interview, offer or rejected. Every change is logged with its date, so each job has a timeline, and the page shows how many applications got a reply.
+- **Comfortable to use.** Split view with keyboard navigation, cancellable searches, and "start fresh".
+
+![My applications: jobs grouped by stage, with the selected job's stage and timeline](docs/screenshots/applications.png)
 
 | Tailored CV with fit summary | Profile and preferences |
 |---|---|
@@ -61,7 +64,7 @@ flowchart LR
 - **Backend:** Python, FastAPI, SQLite. Searches run in a background thread that the page polls for progress. Job boards are queried through [JobSpy](https://github.com/speedyapply/JobSpy), company career pages through their public job feeds.
 - **Frontend:** plain HTML, CSS and JavaScript, no build step.
 - **AI:** the Claude API with structured outputs (a typed CV schema) and prompt caching of the CV across postings.
-- **Quality:** 91 automated tests (pytest), linting (Ruff), and an evaluation against hand-labelled data, with tests and linting run on Windows and Linux by GitHub Actions on every push.
+- **Quality:** 104 automated tests (pytest), linting (Ruff), and an evaluation against hand-labelled data, with tests and linting run on Windows and Linux by GitHub Actions on every push.
 
 ## Getting started
 
@@ -82,7 +85,7 @@ Then add your CV and preferences under **Profile & CV**, and search. The [user g
 
 ```bash
 pip install -r requirements-dev.txt
-pytest          # 91 tests, about 5 seconds, no network needed
+pytest          # 104 tests, about 5 seconds, no network needed
 ruff check .
 ```
 
@@ -98,6 +101,7 @@ Some of the problems that came up while building this, and how they were solved:
 - **Measure, don't guess.** Every matching rule can be switched off in the [evaluation](eval/README.md) to see what it's worth. Two rules turned out to make no difference on that search, and the write-up says so.
 - **The same job on several sites.** Each posting gets an id from its normalised title, company and city, so "Toronto, ON" and "Toronto, Ontario, Canada" are recognised as the same job and their details merged.
 - **Long-running work in a web app.** A search can take a minute, so it runs in the background and the page polls for progress. Cancelling takes effect within half a second, using a `threading.Event` checked between `concurrent.futures.wait(..., FIRST_COMPLETED)` calls. Searches cut off by closing the app are marked *interrupted* on the next start, and the page resumes a search at most once, which fixed a bug where it flickered between states.
+- **A log instead of a column.** A job's current stage is one value, which can't say when you applied or whether a rejected application ever reached an interview. Stage changes are therefore also added to a log that is never edited, written in the same transaction as the stage itself so the two can't disagree. The reply rate goes by the current stage, so a wrong click that's corrected afterwards doesn't count as a reply.
 - **Safe updates.** Starting the app while an old copy is running asks the old copy to shut down, but never while it's in the middle of a search, and the page warns when the running program is older than the page.
 - **Untrusted text.** Job descriptions are scraped from the web, so the page builds DOM nodes from them (including a small Markdown renderer) and never inserts them as HTML.
 - **Honest AI output.** The tailoring prompt forbids inventing employers, dates, skills or metrics, keeps job titles and dates unchanged, and returns unmet requirements as a separate list of gaps.
@@ -109,6 +113,7 @@ app/
   main.py            web API (FastAPI)
   search.py          background searches: progress, cancelling, merging
   matching.py        scoring and filters: titles, skills, experience, pay, location
+  tracker.py         application stages and reply rate
   ai.py              Claude: CV reading, tailoring, Copy for Claude message
   demo.py            demo mode: sample data and offline searches
   db.py              SQLite storage
@@ -129,7 +134,6 @@ Some job sites' terms restrict automated access. This is a personal tool: keep r
 
 ## Roadmap
 
-- Application tracker (saved → applied → interview → offer)
 - Matching by meaning, not just keywords (local embeddings), measured with the same evaluation
 - Scheduled searches with notifications for strong new matches
 - A second labelled search to confirm the evaluation results

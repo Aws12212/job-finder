@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterator
 
 from .config import DB_PATH
+from .tracker import STAGES
 
 _lock = threading.Lock()
 
@@ -59,7 +60,20 @@ CREATE TABLE IF NOT EXISTS tailored (
     created_at TEXT NOT NULL,
     result     TEXT NOT NULL
 );
+-- The application tracker's log: one row per stage change, added and never edited, so a job's
+-- rows are its timeline. An empty stage means "not tracked" (before saving, or after removing).
+CREATE TABLE IF NOT EXISTS status_changes (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id     TEXT NOT NULL,
+    from_stage TEXT NOT NULL,
+    to_stage   TEXT NOT NULL,
+    changed_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS status_changes_by_job ON status_changes(job_id);
 """
+
+# SQL for "this job is being tracked". STAGES is a constant, so there is no user input in it.
+TRACKED = f"status IN ({', '.join(repr(s) for s in STAGES)})"
 
 
 def now_iso() -> str:
@@ -239,10 +253,25 @@ def jobs_for_search(search_id: int) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def saved_jobs() -> list[dict]:
+def tracked_jobs() -> list[dict]:
+    """Every job in the application tracker, each with its history."""
     with connect() as conn:
-        rows = conn.execute("SELECT * FROM jobs WHERE status='saved' ORDER BY last_seen DESC").fetchall()
-    return [dict(r) for r in rows]
+        rows = conn.execute(f"SELECT * FROM jobs WHERE {TRACKED} ORDER BY last_seen DESC").fetchall()
+        history: dict[str, list[dict]] = {}
+        for step in conn.execute("SELECT * FROM status_changes ORDER BY id"):
+            history.setdefault(step["job_id"], []).append(_step(step))
+    return [{**dict(r), "history": history.get(r["id"], [])} for r in rows]
+
+
+def job_history(job_id: str) -> list[dict]:
+    """A job's stage changes, oldest first."""
+    with connect() as conn:
+        rows = conn.execute("SELECT * FROM status_changes WHERE job_id=? ORDER BY id", (job_id,)).fetchall()
+    return [_step(r) for r in rows]
+
+
+def _step(row: sqlite3.Row) -> dict:
+    return {k: row[k] for k in ("from_stage", "to_stage", "changed_at")}
 
 
 def get_job(job_id: str) -> dict | None:
@@ -257,32 +286,51 @@ def history_counts() -> dict:
         return {
             "searches": one("SELECT COUNT(*) FROM searches"),
             "jobs": one("SELECT COUNT(*) FROM jobs"),
-            "saved": one("SELECT COUNT(*) FROM jobs WHERE status='saved'"),
+            "saved": one(f"SELECT COUNT(*) FROM jobs WHERE {TRACKED}"),
             "tailored": one("SELECT COUNT(*) FROM tailored"),
         }
 
 
 def clear_history(keep_saved: bool, keep_tailored: bool) -> dict:
     """Start fresh: forget past searches and the jobs they found. The profile and CV stay.
-    Saved jobs and tailored CVs (and the jobs they belong to) are kept when asked."""
+    Tracked jobs (saved, applied, ...) and tailored CVs are kept when asked, with the jobs they
+    belong to. Not keeping tracked jobs also empties the tracker for a job kept for its CV."""
     with connect() as conn:
         conn.execute("DELETE FROM search_results")
         searches = conn.execute("DELETE FROM searches").rowcount
         tailored = 0 if keep_tailored else conn.execute("DELETE FROM tailored").rowcount
         keep = []
         if keep_saved:
-            keep.append("status = 'saved'")
+            keep.append(TRACKED)
+        else:
+            conn.execute(f"UPDATE jobs SET status = '' WHERE {TRACKED}")
+            conn.execute("DELETE FROM status_changes")
         if keep_tailored:
             keep.append("id IN (SELECT job_id FROM tailored)")
         where = f" WHERE NOT ({' OR '.join(keep)})" if keep else ""
         jobs = conn.execute(f"DELETE FROM jobs{where}").rowcount
+        conn.execute("DELETE FROM status_changes WHERE job_id NOT IN (SELECT id FROM jobs)")
         conn.execute("UPDATE jobs SET status = '' WHERE status = 'hidden'")
     return {"searches": searches, "jobs": jobs, "tailored": tailored}
 
 
-def set_job_status(job_id: str, status: str) -> None:
+def set_job_status(job_id: str, status: str, at: str | None = None) -> bool:
+    """Move a job to a stage (or '' / 'hidden'), logging the change if it touches the tracker.
+    Both writes are in one transaction, so the status and its log can't disagree.
+    Returns False if there is no such job. `at` is only for sample data."""
     with connect() as conn:
+        row = conn.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if not row:
+            return False
         conn.execute("UPDATE jobs SET status=? WHERE id=?", (status, job_id))
+        # Hiding a job isn't a stage: to the tracker, hidden and untracked are the same.
+        before, after = (s if s in STAGES else "" for s in (row["status"], status))
+        if before != after:
+            conn.execute(
+                "INSERT INTO status_changes(job_id, from_stage, to_stage, changed_at) VALUES(?,?,?,?)",
+                (job_id, before, after, at or now_iso()),
+            )
+    return True
 
 
 # ---------- tailored CVs ----------

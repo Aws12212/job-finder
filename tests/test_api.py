@@ -118,7 +118,7 @@ def test_start_fresh_keeps_saved_jobs(client, fresh_db):
 
     result = client.post("/api/history/clear", json={"keep_saved": True, "keep_tailored": True}).json()
     assert result == {"searches": 1, "jobs": 1, "tailored": 0}
-    assert [j["title"] for j in client.get("/api/jobs?view=saved").json()["jobs"]] == ["Keep Me"]
+    assert [j["title"] for j in client.get("/api/jobs?view=tracked").json()["jobs"]] == ["Keep Me"]
     assert client.get("/api/history").json()["searches"] == 0
 
 

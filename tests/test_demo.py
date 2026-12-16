@@ -26,7 +26,19 @@ def test_demo_starts_with_a_profile_results_and_a_tailored_cv(demo_client):
     jobs = demo_client.get("/api/jobs").json()["jobs"]
     assert len(jobs) == len(demo.JOBS)
     assert len(demo_client.get("/api/tailored").json()) == 1
-    assert len(demo_client.get("/api/jobs?view=saved").json()["jobs"]) == 2
+
+
+def test_demo_has_applications_at_different_stages(demo_client):
+    data = demo_client.get("/api/jobs?view=tracked").json()
+    assert data["tracker"]["by_stage"] == {"saved": 2, "applied": 1, "interview": 1, "offer": 0, "rejected": 1}
+    assert data["tracker"]["reply_rate"] == 67
+    for job in data["jobs"]:
+        assert job["filtered"] is None, f"{job['title']} should fit the sample profile"
+        dates = [step["changed_at"] for step in job["history"]]
+        assert dates == sorted(dates) and dates[0] >= job["date_posted"]
+    # They came from an earlier search, so they aren't in the latest results.
+    latest = {j["id"] for j in demo_client.get("/api/jobs").json()["jobs"]}
+    assert {j["id"] for j in data["jobs"] if j["status"] != "saved"}.isdisjoint(latest)
 
 
 def test_demo_search_works_offline_and_finds_new_jobs(demo_client):

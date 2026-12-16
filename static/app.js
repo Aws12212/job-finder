@@ -1,6 +1,6 @@
 "use strict";
 
-const APP_VERSION = "9";  // keep in step with APP_VERSION in app/config.py
+const APP_VERSION = "10";  // keep in step with APP_VERSION in app/config.py
 
 /* ================= helpers ================= */
 const $ = (s, root = document) => root.querySelector(s);
@@ -133,6 +133,17 @@ function sourceLabel(key) {
 }
 const sourcesText = (j) => (j.sources || "").split(",").filter(Boolean).map(sourceLabel).join(", ");
 function scoreClass(n) { return n >= 70 ? "Strong" : n >= 45 ? "Good" : "Weak"; }
+
+/* The application tracker's stages (app/tracker.py), in the order an application moves through them. */
+const STAGES = { saved: "Saved", applied: "Applied", interview: "Interview", offer: "Offer", rejected: "Rejected" };
+// On the My applications page, what needs attention comes first.
+const STAGE_GROUPS = ["offer", "interview", "applied", "saved", "rejected"];
+const isTracked = (j) => j.status in STAGES;
+function fmtDay(iso) {
+  const d = new Date(iso);
+  const year = d.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year });
+}
 const wide = () => !window.matchMedia("(max-width: 1000px)").matches;
 
 /* ================= state ================= */
@@ -141,7 +152,8 @@ const state = {
   profile: null,
   tab: "search",
   period: "week",
-  view: "search",       // "search" (latest search) or "saved"
+  view: "search",       // "search" (latest search) or "tracked" (My applications)
+  tracker: null,        // counts and reply rate for My applications
   search: null,
   jobs: [],
   visible: [],
@@ -166,12 +178,13 @@ function showTab(name) {
   window.scrollTo(0, 0);
 }
 function updateNav() {
-  const key = state.tab === "search" ? (state.view === "saved" ? "saved" : "search") : state.tab;
+  const key = state.tab === "search" ? state.view : state.tab;
   $$(".links button").forEach((b) => b.classList.toggle("on", b.dataset.nav === key));
+  $("#tab-search").classList.toggle("tracking", state.view === "tracked");
 }
 $$(".links button").forEach((b) => b.addEventListener("click", () => {
   const n = b.dataset.nav;
-  if (n === "search" || n === "saved") {
+  if (n === "search" || n === "tracked") {
     showTab("search");
     if (state.view !== n) setView(n);
   } else showTab(n);
@@ -444,9 +457,21 @@ function renderPeriodHint() {
   $("#periodHint").textContent = text;
 }
 
+// "4 applied · 3 replied (75%) · 2 reached an interview"
+function trackerSummary(t) {
+  if (!t.applied) return "Mark a job as applied when you send your application, and its progress is kept here.";
+  return [
+    `${t.applied} applied`,
+    `${t.replied} replied (${t.reply_rate}%)`,
+    t.interviewed ? `${t.interviewed} reached an interview` : null,
+    t.by_stage.saved ? `${t.by_stage.saved} saved for later` : null,
+  ].filter(Boolean).join(" · ");
+}
+
 function renderSearchSummary() {
   const p = state.profile;
   const box = $("#searchSummary");
+  if (state.view === "tracked") { box.replaceChildren(state.tracker ? trackerSummary(state.tracker) : ""); return; }
   const goProfile = (label) => el("a", { href: "#", onclick: (e) => { e.preventDefault(); showTab("profile"); } }, label);
   const req = p.required_terms || [];
   if (!p.titles.length && !req.length) {
@@ -476,11 +501,16 @@ function renderHeadline() {
   const h1 = $("#heroTitle");
   const set = (main, em) => h1.replaceChildren(main, " ", el("em", {}, em));
   $("#searchBtn").textContent = state.search && state.search.started_at ? "Search again" : "Find jobs";
-  if (state.view === "saved") {
-    const n = state.jobs.length;
-    eyebrow.textContent = "Saved jobs";
-    if (n) set(`${n} saved job${n === 1 ? "" : "s"},`, "kept for later.");
-    else set("Nothing saved", "yet.");
+  renderSearchSummary();
+  if (state.view === "tracked") {
+    const t = state.tracker;
+    eyebrow.textContent = "My applications";
+    if (!t || !state.jobs.length) set("No applications", "yet.");
+    else if (!t.applied) set(`${plural(t.by_stage.saved, "saved job")},`, "ready to apply to.");
+    else set(`${plural(t.applied, "application")},`,
+      t.by_stage.offer ? `${plural(t.by_stage.offer, "offer")} in hand.`
+      : t.by_stage.interview ? `${plural(t.by_stage.interview, "interview")} under way.`
+      : t.by_stage.applied ? "waiting to hear back." : "all answered.");
     return;
   }
   const s = state.search;
@@ -495,7 +525,6 @@ function renderHeadline() {
   }
   const visible = state.jobs.filter((j) => !isFiltered(j));
   const fresh = visible.filter((j) => j.is_new).length;
-  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : /(?:s|x|ch|sh)$/.test(w) ? "es" : "s"}`;
   if (!visible.length) set("No matching jobs", "this time.");
   else if (fresh === visible.length) set(plural(visible.length, "job"), "found for you.");
   else if (fresh) set(plural(fresh, "new job"), "since your last look.");
@@ -600,16 +629,17 @@ function setView(view, reload = true) {
 $("#minScore").addEventListener("input", () => { $("#minScoreVal").textContent = $("#minScore").value; renderJobs(); });
 
 async function loadJobs(searchId) {
-  const q = state.view === "saved" ? "?view=saved" : searchId ? `?search_id=${searchId}` : "";
+  const q = state.view === "tracked" ? "?view=tracked" : searchId ? `?search_id=${searchId}` : "";
   try {
     const data = await api("/api/jobs" + q);
     state.search = data.search;
     state.jobs = data.jobs;
+    if (data.tracker) state.tracker = data.tracker;
     state.selected.clear();
     updateSelectionBar();
     renderJobs();
     renderErrors();
-    refreshSavedCount();
+    refreshTracker();
     // Pick up a search that's still running (e.g. after reloading the page). Only once per
     // search, so a search the server no longer runs can't bounce the page back and forth.
     const s = data.search;
@@ -630,14 +660,15 @@ function renderJobs() {
   const onlyNew = $("#onlyNew").checked;
   const showFiltered = $("#showFiltered").checked;
   const sort = $("#sortBy").value;
+  const tracking = state.view === "tracked";
 
   const filteredCount = state.jobs.filter(isFiltered).length;
   $("#filteredCount").textContent = filteredCount;
 
   const list = state.jobs.filter((j) =>
-    (showFiltered || state.view === "saved" || !isFiltered(j)) &&
+    (showFiltered || tracking || !isFiltered(j)) &&
     j.score >= minScore &&
-    (!onlyNew || j.is_new) &&
+    (!onlyNew || tracking || j.is_new) &&
     (!text || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(text)));
 
   const pay = (j) => j.salary_max || j.salary_min || 0;
@@ -645,19 +676,23 @@ function renderJobs() {
   if (sort === "date") list.sort((a, b) => byDate(a, b) || b.score - a.score);
   else if (sort === "salary") list.sort((a, b) => pay(b) - pay(a) || b.score - a.score);
   else list.sort((a, b) => b.score - a.score || byDate(a, b));
+  // Grouped by stage; the order picked above still applies inside each group.
+  if (tracking) list.sort((a, b) => STAGE_GROUPS.indexOf(a.status) - STAGE_GROUPS.indexOf(b.status));
   state.visible = list;
 
-  $("#resultsMeta").textContent = state.view === "saved"
-    ? `${list.length} saved`
+  $("#resultsMeta").textContent = tracking
+    ? `${list.length} of ${plural(state.jobs.length, "job")}`
     : state.search && state.search.started_at ? `${list.length} of ${state.jobs.length} jobs` : "";
 
-  $("#jobList").replaceChildren(...list.map(jobRow));
+  $("#jobList").replaceChildren(...list.flatMap((j, i) => (tracking && j.status !== list[i - 1]?.status
+    ? [stageHead(j.status, list), jobRow(j)] : [jobRow(j)])));
   if (!list.some((j) => j.id === state.activeId)) state.activeId = list[0]?.id || null;
   markActive();
   renderDetail();
 
   let msg = null;
-  if (state.view === "saved" && !state.jobs.length) msg = ["No saved jobs yet", "Click Save on a job to keep it here."];
+  if (tracking && !state.jobs.length) msg = ["Nothing here yet", "In Find jobs, save a job or mark it as applied, and it shows up here."];
+  else if (tracking && !list.length) msg = ["Nothing matches these filters", "Loosen the filters above."];
   else if (state.view === "search" && !state.search) msg = ["No searches yet", "Pick a period above and click Find jobs."];
   else if (state.view === "search" && state.search.status === "running") msg = ["Searching…", "Results appear here when the search finishes, usually within a minute."];
   else if (!state.jobs.length && state.search?.status === "cancelled") msg = ["Search cancelled", "It was stopped before any jobs came back. Click Search again when you're ready."];
@@ -670,19 +705,27 @@ function renderJobs() {
   renderHeadline();
 }
 
+function stageHead(stage, list) {
+  return el("h2", { class: `stage-head ${stage}` }, STAGES[stage], el("span", {}, String(list.filter((j) => j.status === stage).length)));
+}
+
 function rowKicker(j) {
   if (j.status === "hidden") return ["Hidden", "muted"];
+  if (state.view === "tracked") {
+    const last = j.history?.at(-1);
+    return last ? [`Since ${fmtDay(last.changed_at)}`, "muted"] : null;
+  }
+  if (isTracked(j)) return [STAGES[j.status], "ochre"];
   if (j.filtered) return ["Filtered out", "muted"];
   if (j.is_new && state.view === "search") return ["New", "new"];
   if (j.tailored_id) return ["CV tailored", "fern"];
-  if (j.status === "saved") return ["Saved", "ochre"];
   return null;
 }
 
 function jobRow(j) {
   const selected = state.selected.has(j.id);
   const row = el("article", {
-    class: `jrow${isFiltered(j) ? " filtered" : ""}${j.id === state.activeId ? " active" : ""}`,
+    class: `jrow${isFiltered(j) && !isTracked(j) ? " filtered" : ""}${j.id === state.activeId ? " active" : ""}`,
     "data-id": j.id, tabindex: "0", "aria-label": `${j.title} at ${j.company || "unknown company"}`,
   });
   row.addEventListener("click", (e) => { if (!e.target.closest("input, a, button")) selectJob(j.id); });
@@ -819,11 +862,38 @@ function alsoChecked(j) {
   return items.map(([k, t]) => el("li", { class: k }, t));
 }
 
+// Where an application stands: one button per stage. (Not a drop-down: moving through one with the
+// arrow keys would log every stage passed on the way.)
+function stagePicker(j) {
+  return el("div", { class: "stages" },
+    el("div", { class: "pills", role: "group", "aria-label": "Stage" },
+      Object.entries(STAGES).map(([stage, label]) => el("button", {
+        class: stage === j.status ? "active" : null, "aria-pressed": String(stage === j.status),
+        onclick: () => { if (stage !== j.status) setStatus(j, stage); },
+      }, label))),
+    el("button", { class: "ghost small", title: "Take it off My applications", onclick: () => {
+      if (j.status !== "saved" && !confirm("Take this job off My applications? If you add it again, its timeline continues.")) return;
+      setStatus(j, "");
+    } }, "Remove"));
+}
+
+// The logged stage changes, e.g. "Applied Dec 3 → Interview Dec 11".
+function timeline(history) {
+  if (!history?.length) return null;
+  const steps = history.map((s) => [STAGES[s.to_stage] || "Removed", fmtDay(s.changed_at), fmtDateTime(s.changed_at)]);
+  // Saved before the app kept a log, so there's no date for that step.
+  if (history[0].from_stage) steps.unshift([STAGES[history[0].from_stage], "date not recorded", null]);
+  return el("ol", { class: "timeline", "aria-label": "Timeline" },
+    steps.map(([label, day, exact]) => el("li", { title: exact }, el("b", {}, label), el("small", {}, day))));
+}
+
 function detailContent(j, full) {
   const link = j.url_direct || j.url;
   const ai = state.meta.ai_enabled;
-  const flagged = j.status === "hidden" || j.filtered;
-  const crumb = j.status === "hidden" ? "Hidden by you"
+  const tracked = isTracked(j);
+  const flagged = !tracked && (j.status === "hidden" || j.filtered);
+  const crumb = tracked ? [STAGES[j.status], `${j.label} match`, postedLabel(j.date_posted)].filter(Boolean).join(" · ")
+    : j.status === "hidden" ? "Hidden by you"
     : j.filtered ? `Filtered out · ${j.filtered}`
     : [`${j.label} match`, j.is_new && state.view === "search" ? "new" : null, postedLabel(j.date_posted)].filter(Boolean).join(" · ");
   const desc = full ? (full.description || "").trim() : "";
@@ -836,9 +906,13 @@ function detailContent(j, full) {
       j.tailored_id
         ? el("button", { onclick: () => openTailored(j.tailored_id) }, "View tailored CV")
         : ai ? el("button", { onclick: () => tailorOne(j) }, "Tailor automatically") : null,
-      el("button", { class: j.status === "saved" ? "on" : null, onclick: () => setStatus(j, j.status === "saved" ? "" : "saved") }, j.status === "saved" ? "★ Saved" : "☆ Save"),
-      el("button", { onclick: () => setStatus(j, j.status === "hidden" ? "" : "hidden") }, j.status === "hidden" ? "Unhide" : "Hide"),
+      tracked ? null : [
+        el("button", { onclick: () => setStatus(j, "saved") }, "☆ Save"),
+        el("button", { title: "Keep track of it in My applications", onclick: () => setStatus(j, "applied") }, "✓ I applied"),
+        el("button", { onclick: () => setStatus(j, j.status === "hidden" ? "" : "hidden") }, j.status === "hidden" ? "Unhide" : "Hide")],
       isHttp(link) ? el("a", { class: "btn", href: link, target: "_blank", rel: "noopener noreferrer" }, "Open posting ↗") : null),
+    tracked ? stagePicker(j) : null,
+    timeline(full?.history),
     el("div", { class: "facts" },
       fact("Pay", fmtPayShort(j) ? `${fmtPayShort(j)} a year` : j.salary_text || "Not listed", fmtPayShort(j) ? "mono" : null),
       fact("Posted", postedLabel(j.date_posted) || "Unknown"),
@@ -861,16 +935,17 @@ function detailContent(j, full) {
     full
       ? el("div", { class: "description" }, desc ? renderMarkdown(desc) : "No description was available. Open the posting to read it.")
       : el("div", { class: "description muted" }, j.snippet ? j.snippet + "…" : "Loading…"),
-  ];
+  ].filter(Boolean);
 }
 
 async function setStatus(j, status) {
   try {
-    await api(`/api/jobs/${j.id}/status`, { method: "POST", body: { status } });
-    j.status = status;
-    if (state.view === "saved" && status !== "saved") state.jobs = state.jobs.filter((x) => x.id !== j.id);
+    const { history } = await api(`/api/jobs/${j.id}/status`, { method: "POST", body: { status } });
+    Object.assign(j, { status, history });
+    if (state.details[j.id]) Object.assign(state.details[j.id], { status, history });
+    if (state.view === "tracked" && !isTracked(j)) state.jobs = state.jobs.filter((x) => x.id !== j.id);
     renderJobs();
-    refreshSavedCount();
+    refreshTracker();
     if (!$("#drawer").classList.contains("hidden") && $("#drawerKicker").textContent === "Job posting") openJob(j);
   } catch (err) { toast(err.message, true); }
 }
@@ -889,10 +964,13 @@ function updateSelectionBar() {
 }
 $("#clearSel").addEventListener("click", () => { state.selected.clear(); updateSelectionBar(); renderJobs(); });
 
-async function refreshSavedCount() {
+// The count in the menu and the numbers on My applications.
+async function refreshTracker() {
   try {
-    const data = await api("/api/jobs?view=saved");
-    $("#savedCount").textContent = data.jobs.length || "";
+    const data = await api("/api/jobs?view=tracked");
+    state.tracker = data.tracker;
+    $("#trackedCount").textContent = data.jobs.length || "";
+    if (state.view === "tracked") renderHeadline();
   } catch { /* ignore */ }
 }
 
@@ -1166,7 +1244,7 @@ async function openStartFresh() {
       + "so your next search starts on a clean sheet: every job counts as new again, and “Since last search” goes back to covering the last week."),
     el("p", { class: "muted" }, "This can't be undone."),
     el("div", { class: "stack" },
-      c.saved ? el("label", { class: "check" }, keepSaved, ` Keep my ${plural(c.saved, "saved job")}`) : null,
+      c.saved ? el("label", { class: "check" }, keepSaved, ` Keep My applications (${plural(c.saved, "job")}, with their timelines)`) : null,
       c.tailored ? el("label", { class: "check" }, keepTailored, ` Keep my ${plural(c.tailored, "tailored CV")}`) : null),
     el("div", { class: "drawer-actions", style: "margin-top:18px" }, go, el("button", { onclick: closeDrawer }, "Cancel")));
   go.addEventListener("click", async () => {

@@ -19,7 +19,7 @@ DEFAULT_MODEL = "claude-opus-5-5"
 
 # Bump together with APP_VERSION in static/app.js. The page compares the two and asks for a
 # restart when the browser has new files but the running program is older.
-APP_VERSION = "9"
+APP_VERSION = "10"
 
 
 def demo_mode() -> bool:

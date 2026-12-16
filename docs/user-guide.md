@@ -44,9 +44,20 @@ Jobs are **filtered out** (hidden, but one click away under *Show filtered out*)
 
 Jobs you haven't seen in an earlier search are marked **NEW**, and a job posted on several sites is listed once.
 
-Click a job in the list (or use the ↑ ↓ keys) to see its details on the right. Use **☆ Save** to keep a job in the *Saved* list and **Hide** to dismiss it.
+Click a job in the list (or use the ↑ ↓ keys) to see its details on the right. Use **☆ Save** to keep a job for later, **✓ I applied** once you've sent your application, and **Hide** to dismiss it.
 
-**Start fresh** (next to the search button) deletes your past searches and the jobs found so far, so the next search starts on a clean sheet. You can keep your saved jobs and tailored CVs. Your profile and CV aren't touched.
+**Start fresh** (next to the search button) deletes your past searches and the jobs found so far, so the next search starts on a clean sheet. You can keep *My applications* and your tailored CVs. Your profile and CV aren't touched.
+
+## My applications
+
+Saved jobs and jobs you applied to are listed under **My applications**, grouped by stage: *Saved*, *Applied*, *Interview*, *Offer* and *Rejected*.
+
+- **Change the stage** with the buttons in a job's details. Any move is allowed, so you can correct a mistake.
+- **The timeline** under the buttons shows when each change was made. It uses the day you click, so update a job when something happens. Jobs saved with an older version have no date for that first step.
+- **The numbers at the top** count every job you applied to. *Replied* means the company answered in any way: an interview, an offer or a rejection.
+- **Remove** takes a job off the list. If you add it again, its timeline continues, unless you used *Start fresh* in between.
+
+A job keeps its stage when a later search finds it again.
 
 ## Tailoring your CV
 

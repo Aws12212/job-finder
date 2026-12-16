@@ -25,7 +25,7 @@ EXPERIENCE_SLACK = 2
 TITLE_MATCH_MIN = 0.34
 # Generic titles ("Engineering Intern", "Cloud Engineer Intern") get a second chance: if the start of the
 # description mentions your job titles often enough, the job counts as a partial title match.
-# Measured on a labelled search (see eval/): recall 39% -> 69% with precision 88% -> 92%.
+# Measured on a labelled search (see eval/): recall 41% -> 70% with precision 92% -> 95%.
 DESCRIPTION_CHARS = 3000
 DESCRIPTION_MENTIONS = 3
 

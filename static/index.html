@@ -8,14 +8,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,600&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=10">
+  <link rel="stylesheet" href="/static/styles.css?v=11">
 </head>
 <body>
 <header class="mast">
   <div class="word">Job Finder<small>Your search, listed plainly</small></div>
   <nav class="links" aria-label="Sections">
     <button data-nav="search" class="on">Find jobs</button>
-    <button data-nav="saved">Saved <span id="savedCount" class="cnt"></span></button>
+    <button data-nav="tracked">My applications <span id="trackedCount" class="cnt"></span></button>
     <button data-nav="tailored">Tailored CVs <span id="tailoredCount" class="cnt"></span></button>
     <button data-nav="profile">Profile &amp; CV</button>
   </nav>
@@ -36,7 +36,7 @@
       <div class="eyebrow" id="heroEyebrow"></div>
       <h1 id="heroTitle"></h1>
       <p class="lead" id="searchSummary"></p>
-      <div class="bar">
+      <div class="bar search-only">
         <div class="pills" id="periods" role="group" aria-label="Show jobs posted">
           <button data-period="day">Last 24 hours</button>
           <button data-period="week" class="active">Last week</button>
@@ -66,8 +66,8 @@
         <option value="salary">Highest pay</option>
       </select>
       <label class="range">Min match <input type="range" id="minScore" min="0" max="90" step="5" value="0"> <b id="minScoreVal">0</b></label>
-      <label class="check"><input type="checkbox" id="onlyNew"> New only</label>
-      <label class="check"><input type="checkbox" id="showFiltered"> <span>Show filtered out (<span id="filteredCount">0</span>)</span></label>
+      <label class="check search-only"><input type="checkbox" id="onlyNew"> New only</label>
+      <label class="check search-only"><input type="checkbox" id="showFiltered"> <span>Show filtered out (<span id="filteredCount">0</span>)</span></label>
       <span class="keys"><kbd>↑</kbd> <kbd>↓</kbd> to move through jobs</span>
     </div>
 
@@ -201,6 +201,6 @@
 </aside>
 
 <div id="toast" class="toast hidden"></div>
-<script src="/static/app.js?v=10"></script>
+<script src="/static/app.js?v=11"></script>
 </body>
 </html>

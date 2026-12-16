@@ -10,7 +10,7 @@ from fastapi import Body, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import ai, db, search
+from . import ai, db, search, tracker
 from .config import APP_VERSION, STATIC_DIR, ai_enabled, claude_model, demo_mode, save_api_key
 from .cv_export import build_docx, build_html, safe_filename
 from .cv_reader import SUPPORTED, extract_text, heuristic_skills
@@ -236,9 +236,9 @@ def list_jobs(search_id: int | None = None, view: str = "search"):
     tailored = {}
     for t in reversed(db.list_tailored()):
         tailored[t["job_id"]] = t["id"]
-    if view == "saved":
-        jobs = [_job_summary(j, profile, None, None, tailored) for j in db.saved_jobs()]
-        return {"search": None, "jobs": jobs}
+    if view == "tracked":
+        jobs = [_job_summary(j, profile, None, None, tailored) for j in db.tracked_jobs()]
+        return {"search": None, "jobs": jobs, "tracker": tracker.summarize(jobs)}
     record = db.get_search(search_id) if search_id else (db.list_searches(1) or [None])[0]
     if not record:
         return {"search": None, "jobs": []}
@@ -254,16 +254,18 @@ def job_detail(job_id: str):
     job = db.get_job(job_id)
     if not job:
         raise HTTPException(404, "Job not found")
-    return job
+    return {**job, "history": db.job_history(job_id)}
 
 
 @app.post("/api/jobs/{job_id}/status")
 def job_status(job_id: str, payload: dict = Body(...)):
+    """Move a job to a tracker stage, hide it ("hidden"), or clear its status ("")."""
     status = payload.get("status") or ""
-    if status not in ("", "saved", "hidden"):
+    if status not in ("", "hidden", *tracker.STAGES):
         raise HTTPException(400, "Unknown status")
-    db.set_job_status(job_id, status)
-    return {"ok": True}
+    if not db.set_job_status(job_id, status):
+        raise HTTPException(404, "Job not found")
+    return {"ok": True, "history": db.job_history(job_id)}
 
 
 @app.post("/api/claude-prompt")

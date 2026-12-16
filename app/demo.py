@@ -107,6 +107,26 @@ NEW_JOBS = [
 ]
 
 
+# Found by an earlier search and applied to since, with the stages each one went through (days ago).
+APPLICATIONS = [
+    (("Software Developer Co-op, Web", "Lansdowne Digital", "Ottawa, Ontario, Canada", "linkedin,indeed", 16, 25, 28,
+      _desc("Build web software for museums and festivals.",
+            ["Develop features in JavaScript and React", "Write REST APIs in Python", "Review code in Git"],
+            ["JavaScript or Python", "Some SQL", "Interest in software for the arts"])),
+     [(15, "saved"), (13, "applied"), (4, "interview")]),
+    (("Software Intern - Full Stack", "Canal Commerce", "Remote, Canada", "linkedin", 12, 27, 31,
+      _desc("This is a fully remote position on our checkout software team.",
+            ["Build React pages and Python services", "Tune SQL queries"],
+            ["Python and JavaScript", "Comfortable with Git and Docker"])),
+     [(7, "applied")]),
+    (("Software Test Co-op", "Glebe Medical Devices", "Ottawa, ON, Canada", "indeed", 18, 22, 24,
+      _desc("Test the software in our patient monitors.",
+            ["Write automated tests in Python", "Document results for regulators"],
+            ["Python or Java", "Careful and organised"])),
+     [(16, "applied"), (9, "rejected")]),
+]
+
+
 def _job(row: tuple) -> dict:
     title, company, location, sources, days, lo, hi, description = row
     job_id = make_job_id(title, company, location)
@@ -123,10 +143,26 @@ def _job(row: tuple) -> dict:
 
 
 def seed() -> None:
-    """Fill an empty database with the demo profile, one earlier search, a saved job and a tailored CV."""
+    """Fill an empty database with the demo profile, two earlier searches, some applications and a tailored CV."""
     db.init()
     db.save_profile(PROFILE)
     now = datetime.now(timezone.utc)
+
+    def ago(**delta) -> str:
+        return (now - timedelta(**delta)).isoformat(timespec="seconds")
+
+    first_search = db.create_search("month", 720, {"titles": ["Software Co-op"], "sites": PROFILE["sites"],
+                                                   "company_pages": [], "label": "last month"})
+    db.upsert_jobs(first_search, [_job(row) for row, _ in APPLICATIONS])
+    db.finish_search(first_search, "done", len(APPLICATIONS), {})
+    with db.connect() as conn:
+        found = ago(days=16)
+        conn.execute("UPDATE searches SET started_at=?, finished_at=?", (found, found))
+        conn.execute("UPDATE jobs SET first_seen=?, last_seen=?", (found, found))
+    for row, stages in APPLICATIONS:
+        for days, stage in stages:
+            db.set_job_status(_job(row)["id"], stage, at=ago(days=days))
+
     search_id = db.create_search("week", 168, {
         "titles": ["Software Intern", "Software Co-op", "IT Intern", "IT Co-op"],
         "sites": PROFILE["sites"], "company_pages": PROFILE["company_pages"], "label": "last week"})
@@ -134,12 +170,14 @@ def seed() -> None:
     db.upsert_jobs(search_id, jobs)
     db.finish_search(search_id, "done", len(jobs), {})
     with db.connect() as conn:
-        started = (now - timedelta(hours=3)).isoformat(timespec="seconds")
+        started = ago(hours=3)
         conn.execute("UPDATE searches SET started_at=?, finished_at=? WHERE id=?", (started, started, search_id))
-        earlier = (now - timedelta(days=3)).isoformat(timespec="seconds")
+        earlier = ago(days=3)
         for title in ("Software QA Intern", "Security Analyst Intern", "Junior Developer Co-op"):
             conn.execute("UPDATE jobs SET first_seen=? WHERE title=?", (earlier, title))
-        conn.execute("UPDATE jobs SET status='saved' WHERE title IN ('IT Support Intern', 'Cloud & IT Infrastructure Co-op')")
+    for job in jobs:
+        if job["title"] in ("IT Support Intern", "Cloud & IT Infrastructure Co-op"):
+            db.set_job_status(job["id"], "saved", at=ago(hours=2))
     db.save_tailored(jobs[0]["id"], TAILORED)
 
 
