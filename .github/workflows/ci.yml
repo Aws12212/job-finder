@@ -26,3 +26,25 @@ jobs:
         run: ruff check .
       - name: Test
         run: pytest
+
+  demo-server:
+    name: Public demo (container)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker build -t job-finder-demo .
+      - name: It has no library that could contact a job site
+        run: |
+          for lib in jobspy requests httpx anthropic; do
+            if docker run --rm job-finder-demo python -c "import $lib" 2>/dev/null; then
+              echo "::error::$lib is installed on the demo server"; exit 1
+            fi
+          done
+      - name: It starts and serves a visitor
+        run: |
+          docker run -d --name demo --memory 256m -p 8080:8080 job-finder-demo
+          curl --retry 20 --retry-delay 1 --retry-all-errors -sf -c jar -o /dev/null http://localhost:8080/
+          curl -sf -b jar http://localhost:8080/api/jobs | grep -q "Maple Byte Systems"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -b jar -X POST http://localhost:8080/api/shutdown)" = 404
+          docker stats --no-stream demo

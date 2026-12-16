@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from typing import TypeVar
 
-import anthropic
 from pydantic import BaseModel
 
 from .config import ai_enabled, claude_effort, claude_model
@@ -110,6 +109,8 @@ T = TypeVar("T", bound=BaseModel)
 def _call(system: list[dict], user: str, schema: type[T]) -> T:
     if not ai_enabled():
         raise AIError("Add your Claude API key in the Profile tab to use AI features.")
+    import anthropic  # only when it's used: it's slow to load, and not installed on the demo server
+
     model = claude_model()
     extra = {}
     if model in FALLBACK_MODELS:

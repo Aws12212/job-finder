@@ -10,8 +10,8 @@ from fastapi import Body, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import ai, db, search, tracker
-from .config import APP_VERSION, STATIC_DIR, ai_enabled, claude_model, demo_mode, save_api_key
+from . import ai, db, demo, search, tracker
+from .config import APP_VERSION, STATIC_DIR, ai_enabled, claude_model, demo_mode, hosted_mode, save_api_key
 from .cv_export import build_docx, build_html, safe_filename
 from .cv_reader import SUPPORTED, extract_text, heuristic_skills
 from .matching import evaluate, search_queries
@@ -35,7 +35,8 @@ def index():
 def meta():
     last = db.last_completed_search()
     return {
-        "countries": countries(),
+        # The full list comes from the job-board library, which is slow to load and not on the demo server.
+        "countries": demo.COUNTRIES if demo_mode() else countries(),
         "sites": [{"key": k, "label": v[0], "hint": v[1]} for k, v in BOARD_SITES.items()],
         "ai_enabled": ai_enabled(),
         "model": claude_model(),
@@ -43,6 +44,8 @@ def meta():
         "cv_types": list(SUPPORTED),
         "version": APP_VERSION,
         "demo": demo_mode(),
+        "hosted": hosted_mode(),
+        "source_url": os.environ.get("JOBFINDER_SOURCE_URL"),
     }
 
 
@@ -52,7 +55,7 @@ def shutdown(payload: dict = Body(...)):
     so a web page in the browser can't trigger it."""
     if payload.get("confirm") is not True:
         raise HTTPException(400, "Missing confirmation")
-    if any(p.get("status") == "running" for p in search.PROGRESS.values()):
+    if search.is_running():
         raise HTTPException(409, "A search is running")  # never cut a search off
     print("\n  This copy was closed because Job Finder was started again. You can close this window.\n", flush=True)
     threading.Timer(0.3, lambda: os._exit(0)).start()
@@ -123,6 +126,8 @@ def put_profile(payload: dict = Body(...)):
     if "hide_no_salary" in payload:
         clean["hide_no_salary"] = bool(payload["hide_no_salary"])
     if "cv_text" in payload:
+        if hosted_mode():
+            raise HTTPException(400, "The online demo keeps its sample CV. Run Job Finder on your own computer to use yours.")
         text = str(payload["cv_text"] or "").strip()
         if text != db.get_profile()["cv_text"]:
             clean["cv_text"] = text
@@ -212,10 +217,10 @@ def history():
 @app.post("/api/history/clear")
 def clear_history(payload: dict = Body(...)):
     """Start fresh: delete past searches and the jobs found. Profile and CV are kept."""
-    if any(p.get("status") == "running" for p in search.PROGRESS.values()):
+    if search.is_running():
         raise HTTPException(400, "A search is running. Wait for it to finish, then try again.")
     result = db.clear_history(bool(payload.get("keep_saved", True)), bool(payload.get("keep_tailored", True)))
-    search.PROGRESS.clear()
+    search.forget()
     return result
 
 

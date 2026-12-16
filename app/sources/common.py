@@ -5,8 +5,6 @@ import hashlib
 import html
 import re
 
-from markdownify import markdownify
-
 # Multipliers that turn a pay rate into a yearly figure.
 ANNUAL_FACTOR = {
     "yearly": 1,
@@ -40,6 +38,8 @@ def make_job_id(title: str, company: str | None, location: str | None) -> str:
 def html_to_text(raw: str | None) -> str:
     if not raw:
         return ""
+    from markdownify import markdownify  # only needed for real postings
+
     text = markdownify(html.unescape(raw), heading_style="ATX", strip=["img", "script", "style"])
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 

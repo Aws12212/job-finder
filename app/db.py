@@ -5,7 +5,9 @@ import json
 import sqlite3
 import threading
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Iterator
 
 from .config import DB_PATH
@@ -80,10 +82,29 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+# The public demo has one database per visitor. A context variable follows each request (also into
+# the threads that serve it), so two visitors' requests can't see each other's choice.
+_using: ContextVar[Path | None] = ContextVar("database", default=None)
+
+
+def current_path() -> Path:
+    """The database in use: normally the only one, in the public demo the visitor's."""
+    return _using.get() or DB_PATH
+
+
+@contextmanager
+def using(path: Path) -> Iterator[None]:
+    token = _using.set(path)
+    try:
+        yield
+    finally:
+        _using.reset(token)
+
+
 @contextmanager
 def connect() -> Iterator[sqlite3.Connection]:
     with _lock:
-        conn = sqlite3.connect(DB_PATH)
+        conn = sqlite3.connect(current_path())
         conn.row_factory = sqlite3.Row
         try:
             yield conn

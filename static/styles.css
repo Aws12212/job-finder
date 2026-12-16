@@ -29,6 +29,7 @@ body { background: var(--paper); color: var(--ink); font-family: var(--sans); fo
 a { color: var(--fern); }
 code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
 .hidden { display: none !important; }
+.hosted .local-only, body:not(.hosted) .hosted-only { display: none; }
 .muted { color: var(--soft); }
 .hint { color: var(--faint); font-size: 12.5px; font-weight: normal; }
 

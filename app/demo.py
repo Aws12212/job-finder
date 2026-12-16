@@ -42,6 +42,11 @@ PROFILE = {
 }
 
 
+COUNTRIES = [{"value": v, "label": label} for v, label in (
+    ("australia", "Australia"), ("canada", "Canada"), ("france", "France"), ("germany", "Germany"),
+    ("india", "India"), ("ireland", "Ireland"), ("uk", "United Kingdom"), ("usa", "United States"))]
+
+
 def _desc(intro: str, does: list[str], wants: list[str], extra: str = "") -> str:
     return (f"## About the role\n\n{intro}\n\n## What you'll do\n\n" + "\n".join(f"- {d}" for d in does)
             + "\n\n## What you bring\n\n" + "\n".join(f"- {w}" for w in wants) + (f"\n\n{extra}" if extra else ""))

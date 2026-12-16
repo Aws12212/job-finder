@@ -1,6 +1,6 @@
 "use strict";
 
-const APP_VERSION = "10";  // keep in step with APP_VERSION in app/config.py
+const APP_VERSION = "11";  // keep in step with APP_VERSION in app/config.py
 
 /* ================= helpers ================= */
 const $ = (s, root = document) => root.querySelector(s);
@@ -1202,6 +1202,17 @@ async function loadTailored() {
 }
 
 /* ================= start ================= */
+// The public demo on the web (app/hosted.py): the visitor's own copy of the sample data.
+function showHostedDemo() {
+  document.body.classList.add("hosted");
+  $("#cvText").readOnly = true;
+  const source = state.meta.source_url;
+  $("#demoBanner").replaceChildren(
+    el("b", {}, "You're trying the online demo."),
+    " The CV, companies and jobs are made up, and searches don't go online. You have your own copy to play with, deleted after an hour without use. ",
+    isHttp(source) ? el("a", { href: source, target: "_blank", rel: "noopener" }, "Code and setup on GitHub") : null);
+}
+
 async function init() {
   try {
     [state.meta, state.profile] = await Promise.all([api("/api/meta"), api("/api/profile")]);
@@ -1212,6 +1223,7 @@ async function init() {
   // The browser gets new page files immediately, but the running program only updates on restart.
   $("#updateBanner").classList.toggle("hidden", state.meta.version === APP_VERSION);
   $("#demoBanner").classList.toggle("hidden", !state.meta.demo);
+  if (state.meta.hosted) showHostedDemo();
   $("#apiCard").classList.toggle("hidden", !!state.meta.demo);
   renderAiStatus();
   buildProfileForm();

@@ -4,7 +4,9 @@ from __future__ import annotations
 import math
 import threading
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextvars import copy_context
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from . import db, demo
 from .config import demo_mode
@@ -14,11 +16,30 @@ from .sources.company_pages import detect, fetch_company
 
 PERIODS = {"day": 24, "week": 168, "month": 720}
 MAX_TITLES = 6
+MAX_RUNNING = 20  # searches at once, over all visitors of the public demo
 
-# search_id -> live progress (status, done, total, log)
-PROGRESS: dict[int, dict] = {}
-# search_id -> set when the person cancels the search
-CANCEL: dict[int, threading.Event] = {}
+# A search is known by its database and its id: in the public demo every visitor has a search 1.
+Key = tuple[Path, int]
+PROGRESS: dict[Key, dict] = {}  # live progress (status, done, total, log)
+CANCEL: dict[Key, threading.Event] = {}  # set when the person cancels the search
+
+
+def key(search_id: int) -> Key:
+    return db.current_path(), search_id
+
+
+def is_running(path: Path | None = None) -> bool:
+    """Whether a search is running for this database (by default the current one)."""
+    path = path or db.current_path()
+    return any(k[0] == path and p.get("status") == "running" for k, p in list(PROGRESS.items()))
+
+
+def forget(path: Path | None = None) -> None:
+    """Drop the progress of this database's searches."""
+    path = path or db.current_path()
+    for k in [k for k in PROGRESS if k[0] == path]:
+        PROGRESS.pop(k, None)
+        CANCEL.pop(k, None)
 
 
 def resolve_period(period: str) -> tuple[int, str]:
@@ -42,8 +63,10 @@ def cutoff_date(hours: int):
 
 def start_search(period: str) -> dict:
     profile = db.get_profile()
-    if any(p.get("status") == "running" for p in PROGRESS.values()):
+    if is_running():
         raise ValueError("A search is already running. Wait for it to finish.")
+    if sum(p.get("status") == "running" for p in list(PROGRESS.values())) >= MAX_RUNNING:
+        raise ValueError("The demo is busy right now. Try again in a minute.")
     # Each query is one title plus any must-have words, e.g. "Developer Intern".
     titles = search_queries(profile)[:MAX_TITLES]
     sites = [s for s in profile.get("sites") or [] if s in BOARD_SITES]
@@ -59,14 +82,16 @@ def start_search(period: str) -> dict:
     params = {"titles": titles, "sites": sites, "company_pages": pages, "location": profile.get("location"),
               "country": profile.get("country"), "work_mode": profile.get("work_mode"), "label": label}
     search_id = db.create_search(period, hours, params)
-    PROGRESS[search_id] = {"status": "running", "done": 0, "total": 0, "log": [f"Searching {label}…"]}
-    CANCEL[search_id] = threading.Event()
-    threading.Thread(target=_run, args=(search_id, profile, titles, sites, pages, hours), daemon=True).start()
+    PROGRESS[key(search_id)] = {"status": "running", "done": 0, "total": 0, "log": [f"Searching {label}…"]}
+    CANCEL[key(search_id)] = threading.Event()
+    # A new thread doesn't know which database this request uses unless it's given the context.
+    threading.Thread(target=copy_context().run, args=(_run, search_id, profile, titles, sites, pages, hours),
+                     daemon=True).start()
     return {"search_id": search_id, "hours": hours, "label": label}
 
 
 def _run(search_id: int, profile: dict, titles: list[str], sites: list[str], pages: list[str], hours: int) -> None:
-    prog = PROGRESS[search_id]
+    prog, cancel = PROGRESS[key(search_id)], CANCEL[key(search_id)]
     mode = profile.get("work_mode") or "both"
     location = (profile.get("location") or "").strip()
     country = profile.get("country") or "usa"
@@ -86,7 +111,7 @@ def _run(search_id: int, profile: dict, titles: list[str], sites: list[str], pag
 
     def run_task(task):
         kind, arg, remote = task
-        if CANCEL[search_id].is_set():
+        if cancel.is_set():
             return [], {}, "Skipped (cancelled)"
         boards, company = (demo.search_boards, demo.fetch_company) if demo_mode() else (search_boards, fetch_company)
         if kind == "board":
@@ -103,7 +128,6 @@ def _run(search_id: int, profile: dict, titles: list[str], sites: list[str], pag
     merged: dict[str, dict] = {}
     all_errors: dict[str, str] = {}
     cutoff = cutoff_date(hours)
-    cancel = CANCEL[search_id]
     # Job-board searches run one at a time (each already queries its sites in parallel),
     # because LinkedIn and Indeed block bursts of requests. Company pages run alongside.
     board_pool, page_pool = ThreadPoolExecutor(max_workers=1), ThreadPoolExecutor(max_workers=3)
@@ -146,10 +170,11 @@ def _run(search_id: int, profile: dict, titles: list[str], sites: list[str], pag
 
 def cancel_search(search_id: int) -> None:
     """Ask a running search to stop. It keeps the jobs found so far."""
-    if PROGRESS.get(search_id, {}).get("status") != "running" or search_id not in CANCEL:
+    k = key(search_id)
+    if PROGRESS.get(k, {}).get("status") != "running" or k not in CANCEL:
         raise ValueError("This search has already finished.")
-    CANCEL[search_id].set()
-    PROGRESS[search_id]["log"].append("Cancelling…")
+    CANCEL[k].set()
+    PROGRESS[k]["log"].append("Cancelling…")
 
 
 def _merge(merged: dict[str, dict], job: dict) -> None:
@@ -167,8 +192,8 @@ def _merge(merged: dict[str, dict], job: dict) -> None:
 
 
 def progress(search_id: int) -> dict:
-    if search_id in PROGRESS:
-        return PROGRESS[search_id]
+    if key(search_id) in PROGRESS:
+        return PROGRESS[key(search_id)]
     s = db.get_search(search_id)
     if not s:
         return {"status": "unknown", "done": 0, "total": 0, "log": []}

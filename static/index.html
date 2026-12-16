@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,600&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=11">
+  <link rel="stylesheet" href="/static/styles.css?v=12">
 </head>
 <body>
 <header class="mast">
@@ -90,23 +90,24 @@
     <div class="hero">
       <div class="eyebrow">Profile &amp; CV</div>
       <h1>What you're <em>looking for.</em></h1>
-      <p class="lead">Your CV and preferences decide what gets searched and how each job is scored. Everything saves as you type and stays on your computer.</p>
+      <p class="lead">Your CV and preferences decide what gets searched and how each job is scored. Everything saves as you type<span class="local-only"> and stays on your computer</span>.</p>
     </div>
     <div class="profile-grid">
       <div class="card">
         <h2>Your CV</h2>
-        <div id="dropzone" class="dropzone">
+        <p class="muted hosted-only">The online demo uses a sample CV. Run Job Finder on your own computer to use yours, and it stays there.</p>
+        <div id="dropzone" class="dropzone local-only">
           <div><b>Drop your CV here</b> or <label class="link">browse<input type="file" id="cvFile" accept=".pdf,.docx,.txt,.md" hidden></label></div>
           <div class="hint">PDF, Word (.docx) or text file</div>
         </div>
         <div id="cvInfo" class="cv-info"></div>
-        <div class="row">
+        <div class="row local-only">
           <button id="analyzeBtn">Read my CV with AI</button>
           <span class="hint">Needs an API key. Suggests job titles and fills in your skills.</span>
         </div>
         <div id="suggestions"></div>
         <details>
-          <summary>View or edit the CV text</summary>
+          <summary>View <span class="local-only">or edit </span>the CV text</summary>
           <textarea id="cvText" rows="14" placeholder="Or paste your CV text here"></textarea>
         </details>
       </div>
@@ -201,6 +202,6 @@
 </aside>
 
 <div id="toast" class="toast hidden"></div>
-<script src="/static/app.js?v=11"></script>
+<script src="/static/app.js?v=12"></script>
 </body>
 </html>

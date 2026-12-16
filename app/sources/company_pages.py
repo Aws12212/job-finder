@@ -4,13 +4,15 @@ from __future__ import annotations
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
+from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlparse
-
-import requests
 
 from ..matching import search_queries, title_fit
 from .boards import country_name
 from .common import HTTP_HEADERS, annualize, html_to_text, make_job_id
+
+if TYPE_CHECKING:
+    import requests  # imported where it's used, so the demo server can do without it
 
 TIMEOUT = 20
 MAX_DETAIL_FETCHES = 40
@@ -174,12 +176,14 @@ def fetch_workday(page: dict, profile: dict, hours: int | None, session: request
                 break
             offset += 20
 
+    from requests import RequestException
+
     def details(path: str) -> dict:
         try:
             r = session.get(f"{base}{path}", timeout=TIMEOUT)
             r.raise_for_status()
             return r.json().get("jobPostingInfo") or {}
-        except (requests.RequestException, ValueError):
+        except (RequestException, ValueError):
             return {}
 
     selected = list(candidates.items())[:MAX_DETAIL_FETCHES]
@@ -304,6 +308,8 @@ def fetch_company(url: str, profile: dict, hours: int | None) -> list[dict]:
     page = detect(url)
     if not page:
         raise ValueError("Not a recognised Workday, Greenhouse, Lever or Ashby careers URL")
+    import requests
+
     with requests.Session() as session:
         session.headers.update(HTTP_HEADERS)
         return FETCHERS[page["type"]](page, profile, hours, session)

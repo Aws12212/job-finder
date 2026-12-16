@@ -1,0 +1,6 @@
+# Only what the Dockerfile copies is sent to the builder. In particular never data/ or .env.
+*
+!app
+!static
+!requirements-demo.txt
+**/__pycache__

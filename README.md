@@ -64,7 +64,7 @@ flowchart LR
 - **Backend:** Python, FastAPI, SQLite. Searches run in a background thread that the page polls for progress. Job boards are queried through [JobSpy](https://github.com/speedyapply/JobSpy), company career pages through their public job feeds.
 - **Frontend:** plain HTML, CSS and JavaScript, no build step.
 - **AI:** the Claude API with structured outputs (a typed CV schema) and prompt caching of the CV across postings.
-- **Quality:** 104 automated tests (pytest), linting (Ruff), and an evaluation against hand-labelled data, with tests and linting run on Windows and Linux by GitHub Actions on every push.
+- **Quality:** 133 automated tests (pytest), linting (Ruff), and an evaluation against hand-labelled data, with tests and linting run on Windows and Linux by GitHub Actions on every push.
 
 ## Getting started
 
@@ -85,7 +85,7 @@ Then add your CV and preferences under **Profile & CV**, and search. The [user g
 
 ```bash
 pip install -r requirements-dev.txt
-pytest          # 104 tests, about 5 seconds, no network needed
+pytest          # 133 tests, about 10 seconds, no network needed
 ruff check .
 ```
 
@@ -103,6 +103,7 @@ Some of the problems that came up while building this, and how they were solved:
 - **Long-running work in a web app.** A search can take a minute, so it runs in the background and the page polls for progress. Cancelling takes effect within half a second, using a `threading.Event` checked between `concurrent.futures.wait(..., FIRST_COMPLETED)` calls. Searches cut off by closing the app are marked *interrupted* on the next start, and the page resumes a search at most once, which fixed a bug where it flickered between states.
 - **A log instead of a column.** A job's current stage is one value, which can't say when you applied or whether a rejected application ever reached an interview. Stage changes are therefore also added to a log that is never edited, written in the same transaction as the stage itself so the two can't disagree. The reply rate goes by the current stage, so a wrong click that's corrected afterwards doesn't count as a reply.
 - **Safe updates.** Starting the app while an old copy is running asks the old copy to shut down, but never while it's in the middle of a search, and the page warns when the running program is older than the page.
+- **From one user to many, for the public demo.** The app is built for one person on their own computer. Online, a small layer around it ([`app/hosted.py`](app/hosted.py)) gives every browser its own copy of the sample database, named by a random id in a cookie. A context variable carries that choice through each request into the threads that serve it, including background searches, so the rest of the code didn't have to change. Only listed requests get through, and the server has no scraping, HTTP or AI library installed, so it can't contact a job site even by mistake.
 - **Untrusted text.** Job descriptions are scraped from the web, so the page builds DOM nodes from them (including a small Markdown renderer) and never inserts them as HTML.
 - **Honest AI output.** The tailoring prompt forbids inventing employers, dates, skills or metrics, keeps job titles and dates unchanged, and returns unmet requirements as a separate list of gaps.
 
@@ -116,6 +117,7 @@ app/
   tracker.py         application stages and reply rate
   ai.py              Claude: CV reading, tailoring, Copy for Claude message
   demo.py            demo mode: sample data and offline searches
+  hosted.py          the public demo: a separate copy per visitor, limits
   db.py              SQLite storage
   cv_reader.py       PDF / Word / text CV reading
   cv_export.py       Word and printable CV export

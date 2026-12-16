@@ -19,7 +19,12 @@ DEFAULT_MODEL = "claude-opus-5-5"
 
 # Bump together with APP_VERSION in static/app.js. The page compares the two and asks for a
 # restart when the browser has new files but the running program is older.
-APP_VERSION = "10"
+APP_VERSION = "11"
+
+
+def hosted_mode() -> bool:
+    """Set on the server that runs the public demo (app/hosted.py)."""
+    return os.environ.get("JOBFINDER_HOSTED") == "1"
 
 
 def demo_mode() -> bool:

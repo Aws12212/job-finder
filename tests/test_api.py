@@ -103,7 +103,7 @@ def test_search_cut_off_by_a_restart_is_marked_interrupted(client, fresh_db):
 
 def test_restart_never_closes_a_copy_that_is_searching(client):
     assert client.post("/api/shutdown", json={}).status_code == 400  # needs confirmation
-    search.PROGRESS[999] = {"status": "running"}
+    search.PROGRESS[search.key(999)] = {"status": "running"}
     assert client.post("/api/shutdown", json={"confirm": True}).status_code == 409
 
 
