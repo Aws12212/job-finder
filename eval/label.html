@@ -41,7 +41,7 @@
     <ol>
       <li>It's a <b>student role</b>: internship, co-op, student position or <i>stage</i>.</li>
       <li>It's in <b>software or IT</b>: the main work is writing, testing or running software or IT systems. Hardware and chip validation don't count.</li>
-      <li>It's in the <b>Ottawa area</b> (including Kanata and Gatineau), or <b>really remote</b> and open to someone in Ontario.</li>
+      <li>It's in the <b><span id="city">Ottawa</span> area</b><span id="suburbs"> (including Kanata and Gatineau)</span>, or <b>really remote</b> and open to someone in Ontario.</li>
       <li>It <b>doesn't ask for far more experience</b> than a student has.</li>
     </ol>
     <p class="sub">Judge the posting itself. If you have to make a close call, write why in the note. What Job Finder thinks is hidden on purpose.</p>
@@ -164,6 +164,10 @@ if (recheck.length) {
   $("after").textContent = "Your answers are saved. Use Back if you want to change one.";
   $("show").classList.add("hidden");
 }
+fetch("/api/city").then((r) => r.json()).then(({ city }) => {
+  $("city").textContent = city;
+  $("suburbs").classList.toggle("hidden", city !== "Ottawa");
+});
 fetch("/api/jobs").then((r) => r.json()).then((list) => { jobs = list; show(nextOpen()); })
   .catch((err) => { $("progress").textContent = `Couldn't load the jobs: ${err.message}`; });
 </script>

@@ -2,7 +2,7 @@
 
 A job-search assistant that runs on your own computer. It searches **Indeed, LinkedIn, Glassdoor** and companies' own career sites (**Workday, Greenhouse, Lever, Ashby**) in one go, scores every posting against your CV and preferences, and helps you tailor your CV for the jobs worth applying to. It never applies on your behalf.
 
-**Its matching is measured, not assumed.** On the search the rules were tuned on, 19 out of 20 jobs shown were relevant and 70% of the relevant ones were found. A second, blind test on new jobs found only about 20% of them. The matching has been improved since, and a third test is next ([evaluation](#evaluation)).
+**Its matching is measured, not assumed.** On the search the rules were tuned on, 19 out of 20 jobs shown were relevant and 70% of the relevant ones were found. A second, blind test on new jobs found only about 20% of them. After fixing the causes, a third test in another city found 73%, against 55% with the old rules ([evaluation](#evaluation)).
 
 ![Find jobs: matching jobs on the left, the selected job's details and fit on the right](docs/screenshots/find-jobs.png)
 
@@ -52,7 +52,16 @@ How well do the filters work? All 257 jobs from a real search (student software/
 
 The app still showed a short list, but hid most of the relevant jobs: titles that say neither *Intern* nor *Co-op*, such as "Summer Student", and titles outside *Software* and *IT*, such as "Full-Stack Developer". The sample is small and the labellers often disagreed, so the exact numbers are uncertain, but the drop is too big to be chance. [What went wrong and how far to trust it](eval/README.md#results-of-the-second-evaluation).
 
-**What changed since:** words for student jobs now count as one (*Student* or *Stagiaire* for *Intern*), and *Software* and *IT* accept titles from their whole field. On the same 169 jobs, recall went from 23% to 41% and precision from 71% to 82%. That's progress, not proof: the fixes were written after seeing those jobs, so they still need [a test on new ones](eval/README.md#what-was-changed-afterwards).
+**What changed since:** words for student jobs now count as one (*Student* or *Stagiaire* for *Intern*), and *Software* and *IT* accept titles from their whole field. On the same 169 jobs, recall went from 23% to 41% and precision from 71% to 82%. That's progress, not proof, because the fixes were written after seeing those jobs.
+
+**So a third evaluation tested them on 144 new jobs from Toronto**, with the rules frozen before the search:
+
+| | Shown | Precision | Recall (95% interval) |
+|---|---:|---:|---:|
+| Old rules | 35 | 97% | 55% (43–67%) |
+| **New rules** | 46 | **98%** | **73%** (60–82%) |
+
+The improvement held up, but these labels were made by an AI that also helped write the rules, and over half of the newly found jobs come from one employer. Counting each employer once, recall rises by about 10 points instead of 18. [Details and caveats](eval/README.md#the-third-evaluation).
 
 The evaluation also measures each rule on its own. The biggest single gain on the first search was a second look at the description for general titles, which lifted recall from 41% to 70%. On the new jobs it made no difference, a sign that it was fitted too closely to the first search. Full method, ablations, what's still missed, and limitations are in [`eval/`](eval/README.md).
 
@@ -75,7 +84,7 @@ flowchart LR
 - **Backend:** Python, FastAPI, SQLite. Searches run in a background thread that the page polls for progress. Job boards are queried through [JobSpy](https://github.com/speedyapply/JobSpy), company career pages through their public job feeds.
 - **Frontend:** plain HTML, CSS and JavaScript, no build step.
 - **AI:** the Claude API with structured outputs (a typed CV schema) and prompt caching of the CV across postings.
-- **Quality:** 202 automated tests (pytest), linting (Ruff), and an evaluation against hand-labelled data, with tests and linting run on Windows and Linux by GitHub Actions on every push.
+- **Quality:** 206 automated tests (pytest), linting (Ruff), and an evaluation against hand-labelled data, with tests and linting run on Windows and Linux by GitHub Actions on every push.
 
 ## Getting started
 
@@ -96,7 +105,7 @@ Then add your CV and preferences under **Profile & CV**, and search. The [user g
 
 ```bash
 pip install -r requirements-dev.txt
-pytest          # 202 tests, about 10 seconds, no network needed
+pytest          # 206 tests, about 10 seconds, no network needed
 ruff check .
 ```
 
@@ -150,7 +159,7 @@ Some job sites' terms restrict automated access. This is a personal tool: keep r
 
 - Matching by meaning, not just keywords (local embeddings), measured with the same evaluation
 - Scheduled searches with notifications for strong new matches
-- A third labelled search, to test the improved matching on jobs it hasn't seen
+- A person's labels for the third evaluation, which only an AI has labelled so far
 
 ## Acknowledgements
 

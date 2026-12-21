@@ -1,6 +1,7 @@
-"""Label jobs for the second evaluation, one at a time, in the browser.
+"""Label jobs for the second or third evaluation, one at a time, in the browser.
 
     python -m eval.label        (on Windows: double-click "Label jobs.bat")
+    python -m eval.label --third
 
 The first time, it takes a random sample of new jobs from your latest search. It never shows what the app
 thinks of a job: knowing that would pull your answers towards it. Every answer is saved at once, so you can
@@ -66,6 +67,10 @@ def create() -> FastAPI:
     def page():
         return FileResponse(PAGE)
 
+    @app.get("/api/city")
+    def city():
+        return {"city": second.city()}
+
     @app.get("/api/jobs")
     def list_jobs():
         done = labels()
@@ -108,14 +113,17 @@ def sample_latest_search(data_dir: str) -> None:
     jobs = [{k: job.get(k) for k in FIELDS} for job in db.jobs_for_search(search["id"])]
     info = second.take_sample(jobs, search)
     print(f"  Chose {info['labelled_sample']} of {info['found']} jobs at random. Left out: "
-          f"{info['repeats_removed']} repeated ads and {info['in_first_evaluation']} jobs you labelled before.")
+          f"{info['repeats_removed']} repeated ads and {info['in_earlier_evaluations']} jobs you labelled before.")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--data-dir", default=str(second.HERE.parent / "data"), help="the app's data folder")
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--third", action="store_true", help="label the third evaluation's jobs")
     args = parser.parse_args()
+    if args.third:
+        second.use("third")
     if not second.JOBS.exists():
         try:
             sample_latest_search(args.data_dir)

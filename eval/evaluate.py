@@ -6,6 +6,7 @@ eval/snapshot.py) and compares what it shows with hand-made labels (eval/labels.
     python -m eval.evaluate              # tables in the terminal
     python -m eval.evaluate --markdown   # tables for the README
     python -m eval.evaluate --second     # the second evaluation, on jobs the rules weren't tuned on
+    python -m eval.evaluate --third      # the third, after the rules were improved
 
 Precision: of the jobs shown, how many are relevant. Recall: of the relevant jobs, how many are shown.
 """
@@ -60,6 +61,9 @@ FIXES = {
     "titles from the same field": lambda: [mock.patch.object(matching, "FIELDS", {})],
     "description check for general titles": lambda: [mock.patch.object(matching, "DESCRIPTION_MENTIONS", 10**9)],
 }
+
+
+ADDED_AFTER_SECOND = ("other words for student jobs", "titles from the same field")
 
 
 def run(jobs: dict, relevant: dict, profile: dict | None, without: tuple[str, ...] = ()) -> dict:
@@ -131,6 +135,8 @@ def second_results(jobs: dict, relevant: dict, profile: dict, markdown: bool) ->
     rows = [("Everything the sites returned", run(jobs, relevant, None)), ("Job Finder (Intern / Co-op)", result),
             ("... plus titles " + ", ".join(MORE_TITLES), run(jobs, relevant, broader))]
     rows += [(f"Without the {fix}", run(jobs, relevant, coop, (fix,))) for fix in FIXES]
+    # What the second evaluation measured: the rules before it led to changes.
+    rows.append(("Without both of those (the rules before)", run(jobs, relevant, coop, ADDED_AFTER_SECOND)))
     return table(rows, markdown) + "\n\n" + uncertainty(result, sum(relevant.values()))
 
 
@@ -147,23 +153,28 @@ def report_second(markdown: bool = False) -> str:
         jobs, by_ai, profile = load(second.JOBS, second.AI_LABELS, HERE / "profile.json")
         relevant = {row["id"]: row["relevant"] == "1" for row in second.read_labels(second.LABELS) if row["id"] in jobs}
     info = json.loads(second.INFO.read_text(encoding="utf-8"))
+    profile = {**profile, "location": info["search"].get("location") or profile["location"]}
     by_person = {i: job for i, job in jobs.items() if i in relevant}
-    parts = [f"{len(by_person)} jobs not used in the first evaluation, {sum(relevant.values())} labelled relevant."]
+    parts = [f"{len(by_person)} jobs not used in an earlier evaluation, {sum(relevant.values())} labelled relevant."
+             if by_person else "No person has labelled these jobs yet, so this rests on an AI's labels alone."]
     if info["search"].get("incomplete"):
         parts.append(f"Note: {', '.join(info['search']['incomplete'])} refused some requests during this search, "
                      "so there are fewer jobs from there than usual.")
     if info["rules"] != second.rules_fingerprint():
         parts.append("WARNING: the matching rules changed after these jobs were chosen. If that was because of these\n"
                      "jobs, this no longer shows how the rules do on jobs they haven't seen.")
-    parts.append(second_results(by_person, relevant, profile, markdown))
+    if by_person:
+        parts.append(second_results(by_person, relevant, profile, markdown))
     if by_ai:
         combined = {**by_ai, **relevant}
         # Rechecking the jobs they disagreed on brings them closer, so agreement is measured on the first answers.
         before = {row["id"]: row["relevant"] == "1" for row in second.read_labels(second.FIRST_PASS)}
         changed = sum(relevant.get(i) != label for i, label in before.items())
-        parts += [f"With an AI's labels for the other {len(jobs) - len(by_person)} jobs "
-                  f"({len(jobs)} jobs, {sum(combined.values())} relevant)", agreement(before or relevant, by_ai),
-                  second_results(jobs, combined, profile, markdown)]
+        parts.append(f"With an AI's labels for the {'other ' if by_person else ''}{len(jobs) - len(by_person)} jobs "
+                     f"({len(jobs)} jobs, {sum(combined.values())} relevant)")
+        if by_person:
+            parts.append(agreement(before or relevant, by_ai))
+        parts.append(second_results(jobs, combined, profile, markdown))
         if before:
             parts.insert(1, f"The person rechecked the jobs where an AI disagreed, and changed {changed} answers.")
     return "\n\n".join(parts)
@@ -199,8 +210,10 @@ def main() -> None:
     parser.add_argument("--markdown", action="store_true", help="print Markdown tables")
     parser.add_argument("--details", action="store_true", help="list the jobs it gets wrong")
     parser.add_argument("--second", action="store_true", help="the second evaluation (labelled with eval.label)")
+    parser.add_argument("--third", action="store_true", help="the third evaluation (labelled with eval.label --third)")
     args = parser.parse_args()
-    if args.second:
+    if args.second or args.third:
+        second.use("third" if args.third else "second")
         print(report_second(args.markdown))
         return
 

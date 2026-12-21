@@ -25,6 +25,8 @@ def files(tmp_path, monkeypatch):
     monkeypatch.setattr(second, "AI_LABELS", tmp_path / "labels-second-ai.csv")
     monkeypatch.setattr(second, "FIRST_PASS", tmp_path / "labels-second-first-pass.csv")
     monkeypatch.setattr(second, "FIRST_LABELS", tmp_path / "labels.csv")
+    monkeypatch.setattr(second, "EARLIER_LABELS", [second.FIRST_LABELS])
+    monkeypatch.setattr(second, "HERE", tmp_path)
     with second.FIRST_LABELS.open("w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, second.COLUMNS)
         writer.writeheader()
@@ -54,9 +56,49 @@ def test_the_sample_leaves_out_repeats_and_jobs_already_labelled(files):
     info = second.take_sample(found, SEARCH, size=200, seed=1)
 
     chosen = {j["id"] for j in label.load_jobs()}
-    assert (info["repeats_removed"], info["in_first_evaluation"], info["labelled_sample"]) == (1, 1, 60)
+    assert (info["repeats_removed"], info["in_earlier_evaluations"], info["labelled_sample"]) == (1, 1, 60)
     assert "id101" not in chosen
     assert "id100" in chosen and "id1" not in chosen  # the listing with more text is kept
+
+
+def test_one_ad_under_two_names_or_places_counts_once():
+    text = "You will build our web application. " * 20
+    ads = [job(1, company="Junior Athletics", location="", description=text),
+           job(2, company="Metanoya Marketing", location="Remote", description=text),
+           job(3, title="Data Intern", description=text), job(4, description="Short."), job(5, description="Short.")]
+    assert {j["id"] for j in second.once_each(ads)} == {"id1", "id3", "id4", "id5"}
+
+
+def test_the_third_evaluation_has_its_own_files_and_leaves_out_both_earlier_ones(files):
+    second.take_sample([job(n) for n in range(60)], SEARCH, seed=1)
+    label.save_label(label.load_jobs()[0], True, "")
+    mine = label.load_jobs()[0]
+    with second.AI_LABELS.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, second.COLUMNS, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(j for j in label.load_jobs() if j is not mine)
+
+    second.use("third")
+    assert second.read_labels(second.LABELS) == []
+    toronto = {**SEARCH, "params": {**SEARCH["params"], "location": "Toronto, ON"}}
+    found = [job(n, location="Toronto, ON") for n in range(130)]  # 0 to 59 were in the second, for another city
+    found.append(job(200, title="Linux Intern", company="Aptiv", location="Toronto, ON"))  # in the first
+    info = second.take_sample(found, toronto, size=200, seed=1)
+    assert (info["labelled_sample"], info["in_earlier_evaluations"]) == (70, 61)
+    assert not {j["id"] for j in label.load_jobs()} & {f"id{n}" for n in range(60)}
+    assert TestClient(label.create()).get("/api/city").json() == {"city": "Toronto"}
+    assert len(second.read_labels(files / "labels-second.csv")) == 1  # untouched
+
+
+def test_the_report_uses_the_city_that_was_searched(files):
+    away = {**SEARCH, "params": {**SEARCH["params"], "location": "Toronto, ON"}}
+    # Found by the remote search, but an office job: only fine near the searched city.
+    office = [{**job(n, location="Toronto, ON", description="In the office."), "is_remote": 1} for n in range(60)]
+    second.take_sample(office, away)
+    write_ai_labels([True] * 60)
+    text = evaluate.report_second()
+    assert "Recall: 100% (60 of 60)" in text
+    assert "Without both of those (the rules before)" in text
 
 
 def test_the_sample_is_random_but_repeatable(files):
@@ -120,7 +162,7 @@ def test_results_appear_after_the_last_answer(page):
     for n in range(60):
         page.post("/api/label", json={"id": f"id{n}", "relevant": n < 45})
     text = page.get("/api/results").json()["text"]
-    assert "60 jobs not used in the first evaluation, 45 labelled relevant." in text
+    assert "60 jobs not used in an earlier evaluation, 45 labelled relevant." in text
     assert "Precision: 75% (45 of 60), 95% interval 63% to 84%" in text
     assert "Recall: 100% (45 of 45), 95% interval 92% to 100%" in text
     assert "WARNING" not in text
@@ -157,7 +199,7 @@ def test_the_persons_labels_come_first_and_win_over_the_ais(page):
     write_ai_labels([n < 5 or n >= 50 for n in range(60)])  # calls 5 to 9 irrelevant, and adds 50 to 59
     alone, combined = evaluate.report_second().split("With an AI's labels for the other 40 jobs")
 
-    assert "20 jobs not used in the first evaluation, 10 labelled relevant." in alone
+    assert "20 jobs not used in an earlier evaluation, 10 labelled relevant." in alone
     assert "Precision: 50% (10 of 20)" in alone
     assert "(60 jobs, 20 relevant)" in combined  # the person's 10, not the AI's 5, plus the AI's 10
     assert "Precision: 33% (20 of 60)" in combined
@@ -172,7 +214,7 @@ def test_agreement_is_measured_before_the_recheck(page):
     for n in range(5, 10):  # after seeing where they differ, the person agrees with the AI everywhere
         page.post("/api/label", json={"id": f"id{n}", "relevant": False})
     text = evaluate.report_second()
-    assert "20 jobs not used in the first evaluation, 5 labelled relevant." in text
+    assert "20 jobs not used in an earlier evaluation, 5 labelled relevant." in text
     assert "changed 5 answers" in text
     assert "agreed on 15 (75%)" in text
 
@@ -181,6 +223,14 @@ def test_the_ais_labels_never_reach_the_labelling_page(page):
     write_ai_labels([True] * 60)
     assert all(j["relevant"] is None for j in page.get("/api/jobs").json())
     assert page.get("/api/results").status_code == 409
+
+
+def test_a_result_without_a_persons_labels_says_so(page):
+    write_ai_labels([n < 30 for n in range(60)])
+    text = evaluate.report_second()
+    assert text.startswith("No person has labelled these jobs yet")
+    assert "With an AI's labels for the 60 jobs (60 jobs, 30 relevant)" in text
+    assert "kappa" not in text
 
 
 def test_an_unfinished_ai_file_is_refused(page):

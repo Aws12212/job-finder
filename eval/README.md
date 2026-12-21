@@ -119,15 +119,46 @@ The word lists come from common job titles, not from the exact ads that were mis
 
 **What's still missed:** jobs whose titles don't say what they are, such as "Summer Student - Digital Transformation Division" and "Business Analyst Co-Op - AI, Python & Automation", and jobs without a description.
 
-**Still to do:** a third set of new jobs, labelled the same way, to find out whether the new rules really work.
+Whether the new rules really work is what the third evaluation tests.
 
-### How to do it
+## The third evaluation
+
+**On jobs from another city, the improved rules found 73% of the relevant jobs, against 55% with the old ones, and 45 of the 46 jobs shown were relevant.** The rules were committed before the search was run and weren't changed afterwards. **The labels are an AI's, not a person's**, so this is weaker evidence than the numbers suggest.
+
+The search used the same settings as before, but for Toronto. Of 233 jobs, 32 were repeats and 57 were ads from the earlier evaluations, also when they were posted for another city. The other **144** were all labelled, 62 of them relevant.
+
+| | Shown | Relevant shown | Precision (95% interval) | Recall (95% interval) |
+|---|---:|---:|---:|---:|
+| Old rules | 35 | 34 | 97% (85–99%) | 55% (43–67%) |
+| Only the student words added | 40 | 39 | 98% | 63% |
+| Only the fields added | 39 | 38 | 97% | 61% |
+| **New rules** | 46 | 45 | **98%** (89–100%) | **73%** (60–82%) |
+
+**What it shows**
+
+- **Both new rules help on jobs they weren't written for.** Together they found 11 more relevant jobs and lost none.
+- **The gain is probably closer to 10 points than 18.** 6 of the 11 new finds are from one employer, RBC, whose ads say "Summer Student". Counting each employer once, recall goes from 62% to 73%. Resampling employers instead of jobs puts the gain anywhere between 2 and 34 points.
+- **The description check helps a little after all:** it found 2 relevant jobs here (recall 69% without it).
+- **What's still missed** are 17 jobs. Most have titles from fields the lists don't cover, such as "AI Engineer Intern", "Database Analyst" and "Tech Intern". Three don't use any student word, such as "Summer Technology/Developer".
+
+**How far to trust this**
+
+- **Only an AI labelled these jobs** ([`labels-third-ai.csv`](labels-third-ai.csv)), and the same AI helped write the rules. It labelled every job before running the app on any of them, but it knew the rules. In the second evaluation it agreed with a person on only 68% of jobs.
+- **22 of the 144 were close calls**, marked in the `reason` column. If every one had gone the other way, recall would be 79%, and 61% with the old rules. Without them it would be 90%, and 69%. The improvement stays in every case, but the exact recall depends on the labels.
+- **Toronto isn't Ottawa.** The old rules found 55% here and about 20% there, probably because big employers use standard titles. So 73% can't be compared with the second evaluation's 41%, only with the 55% on the same jobs.
+- LinkedIn refused some requests again, so it has fewer jobs than usual.
+
+A person labelling some of these jobs (`python -m eval.label --third`) would make this much stronger.
+
+## Doing one yourself
 
 1. In Job Finder, search for the same kind of jobs as the first time (titles *Software* and *IT*, must-have *Intern / Co-op*, Ottawa and remote) over the **last month**.
 2. Run `python -m eval.label`, or double-click `Label jobs.bat` on Windows. Press **R** for relevant, **N** for not relevant, **S** to decide later and **←** to go back. Every answer is saved, so you can stop and continue another time.
 3. After the last job, click **Show the results**, or run `python -m eval.evaluate --second`.
 
-The person's labels go to `labels-second.csv` and the details of the sample to `second.json`. Both belong in the repository, whatever the result is. To look at some jobs again, open the page with their numbers: `http://127.0.0.1:8767/?recheck=8,10`.
+For the third evaluation, add `--third` to each command.
+
+The person's labels go to `labels-second.csv` (or `labels-third.csv`) and the details of the sample to `second.json` (or `third.json`). Both belong in the repository, whatever the result is. To look at some jobs again, open the page with their numbers: `http://127.0.0.1:8767/?recheck=8,10`.
 
 ## Run it
 
@@ -137,4 +168,4 @@ python -m eval.evaluate            # the tables above
 python -m eval.evaluate --details  # which jobs are missed or wrongly shown
 ```
 
-For the second evaluation, see above.
+For the second and third, see above.
