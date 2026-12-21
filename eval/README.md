@@ -18,6 +18,8 @@ The postings themselves aren't in the repository (they're third-party text). `sn
 
 ## Results
 
+These tables show the rules as they were for this evaluation, before the changes [made after the second one](#what-was-changed-afterwards).
+
 **Precision:** of the jobs shown, the share that are relevant. **Recall:** of the relevant jobs, the share that are shown. **F1** combines the two. **Top 10 precision:** relevant jobs among the 10 highest-scored.
 
 ### Settings
@@ -95,7 +97,29 @@ The first 257 jobs can't show how well the rules do on jobs they weren't tuned o
 - **Repeated ads.** A few appear twice under different companies or places, so they count twice.
 - LinkedIn refused some requests during this search, so it has fewer jobs than usual.
 
-These jobs have now been seen. If the rules are improved because of them, only a third set of new jobs can show whether it worked.
+### What was changed afterwards
+
+Two rules were added to fix the causes above:
+
+- **Other words for student jobs.** A must-have word such as *Intern* is also met by *Co-op*, *Coop*, *Student*, *Stage*, *Stagiaire* or *étudiant*, but not by titles like "Student Services Advisor" or "Stage Manager".
+- **Titles from the same field.** *Software* also accepts titles such as "Full-Stack Developer" and "Firmware Engineer", and *IT* accepts "Cybersecurity Analyst" and "Service Desk". Precise titles like *Software Developer* stay precise.
+
+**These numbers are not a test**, because the rules were written after seeing these jobs. They only show that the fixes do what they should:
+
+| Second search, 169 jobs (person's labels plus the AI's) | Shown | Relevant shown | Precision | Recall |
+|---|---:|---:|---:|---:|
+| Before | 7 | 5 | 71% | 23% |
+| Only the student words | 8 | 6 | 75% | 27% |
+| Only the fields | 10 | 8 | 80% | 36% |
+| **Both** | 11 | 9 | 82% | 41% |
+
+On the person's 37 jobs alone, recall went from 20% to 30% (3 of 10). On the first search, going by titles only, 41 of the 54 relevant jobs now match instead of 22, and 3 more irrelevant ones do, all in other cities.
+
+The word lists come from common job titles, not from the exact ads that were missed. Words like "Digital" or "Technology" would have raised these numbers further, but nothing says they'd help elsewhere, which is the mistake the description check made.
+
+**What's still missed:** jobs whose titles don't say what they are, such as "Summer Student - Digital Transformation Division" and "Business Analyst Co-Op - AI, Python & Automation", and jobs without a description.
+
+**Still to do:** a third set of new jobs, labelled the same way, to find out whether the new rules really work.
 
 ### How to do it
 

@@ -56,6 +56,8 @@ FIXES = {
     "experience filter": lambda: [mock.patch.object(matching, "EXPERIENCE_SLACK", 999)],
     "Sr./SW abbreviations": lambda: [mock.patch.object(
         matching, "ABBREVIATIONS", {k: v for k, v in matching.ABBREVIATIONS.items() if k not in ("sr", "sw", "jr")})],
+    "other words for student jobs": lambda: [mock.patch.object(matching, "STUDENT_TERMS", frozenset())],
+    "titles from the same field": lambda: [mock.patch.object(matching, "FIELDS", {})],
     "description check for general titles": lambda: [mock.patch.object(matching, "DESCRIPTION_MENTIONS", 10**9)],
 }
 

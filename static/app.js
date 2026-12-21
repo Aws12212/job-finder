@@ -315,7 +315,9 @@ function renderQueryPreview() {
     : req.length ? ["Keeps jobs whose title has ", ...joinAnd(req.map(b)), "."]
     : ["Keeps jobs whose title matches ", ...joinOr(titles.map(b)), "."];
   const queries = p.search_queries || [];
-  box.replaceChildren(...rule,
+  // "Software" also accepts "Full-stack", and "Intern" also accepts "Student".
+  const also = (p.also_accepted || []).flatMap((a) => [el("br"), b(a.word), ` also accepts similar titles, such as ${a.also.join(", ")}.`]);
+  box.replaceChildren(...rule, ...also,
     queries.length ? el("br") : "",
     queries.length ? `Searches the sites for ${queries.map((q) => `“${q}”`).join(", ")}.` : "");
 }
@@ -842,7 +844,8 @@ function alsoChecked(j) {
   const items = [];
   const missing = j.missing_terms || [];
   (p.required_terms || []).forEach((t) => items.push(missing.some((m) => m.toLowerCase() === t.toLowerCase())
-    ? ["warn", `Title doesn't include “${t}”`] : ["ok", `Title includes “${t}”`]));
+    ? ["warn", `Title doesn't include “${t}”`]
+    : ["ok", (j.similar_terms || []).includes(t) ? `Title has another word for “${t}”` : `Title includes “${t}”`]));
   const years = experienceYears(p);
   if (j.required_years) {
     if (years === null) items.push(["info", `Asks for ${j.required_years}+ years of experience`]);
@@ -853,6 +856,7 @@ function alsoChecked(j) {
   else items.push(["info", "Pay isn't listed"]);
   if (p.titles.length) {
     if (j.title_match >= 100) items.push(["ok", "Title matches what you're looking for"]);
+    else if (j.title_field) items.push(["ok", `Title belongs to your field, ${j.title_field}`]);
     else if (j.title_from_description) items.push(["info", `General title, but the description mentions your job titles ${j.title_from_description} times`]);
     else items.push(["info", `Title is a ${j.title_match}% match for your job titles`]);
   }

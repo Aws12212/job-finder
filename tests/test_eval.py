@@ -13,7 +13,7 @@ JOBS = {
     "a": job("Software Intern"),
     "b": job("Software Intern", "Toronto, ON", is_remote=1, description="Hybrid, 3 days a week in the office."),
     "c": job("International Software Sales"),
-    "d": job("Cloud Intern", description="Write software. Ship software. Test software."),
+    "d": job("Engineering Intern", description="Write software. Ship software. Test software."),
     "e": job("Marketing Intern"),
 }
 RELEVANT = {"a": True, "b": False, "c": False, "d": True, "e": False}
@@ -35,4 +35,9 @@ def test_switching_a_fix_off_shows_its_value_and_is_undone_afterwards():
     assert run(JOBS, RELEVANT, PROFILE, ("remote check",))["wrongly_shown"] == ["b"]
     assert run(JOBS, RELEVANT, PROFILE, ("description check for general titles",))["missed"] == [
         ("d", "Title doesn't match what you're looking for")]
+    jobs = {"s": job("Software Student"), "f": job("Developer Intern")}
+    both = {"s": True, "f": True}
+    assert run(jobs, both, PROFILE)["missed"] == []
+    assert [i for i, _ in run(jobs, both, PROFILE, ("other words for student jobs",))["missed"]] == ["s"]
+    assert [i for i, _ in run(jobs, both, PROFILE, ("titles from the same field",))["missed"]] == ["f"]
     assert set(FIXES) >= {"remote check", "whole-word matching", "description check for general titles"}

@@ -2,7 +2,7 @@
 
 A job-search assistant that runs on your own computer. It searches **Indeed, LinkedIn, Glassdoor** and companies' own career sites (**Workday, Greenhouse, Lever, Ashby**) in one go, scores every posting against your CV and preferences, and helps you tailor your CV for the jobs worth applying to. It never applies on your behalf.
 
-**Its matching is measured, not assumed.** On the search the rules were tuned on, 19 out of 20 jobs shown were relevant and 70% of the relevant ones were found. A second, blind test on new jobs found only about 20% of them, which showed what to fix next ([evaluation](#evaluation)).
+**Its matching is measured, not assumed.** On the search the rules were tuned on, 19 out of 20 jobs shown were relevant and 70% of the relevant ones were found. A second, blind test on new jobs found only about 20% of them. The matching has been improved since, and a third test is next ([evaluation](#evaluation)).
 
 ![Find jobs: matching jobs on the left, the selected job's details and fit on the right](docs/screenshots/find-jobs.png)
 
@@ -19,7 +19,7 @@ The demo opens with a fictional candidate and made-up jobs. Searches return samp
 
 - **One search, many sites.** Queries several job boards and company career pages in parallel, and lists a job posted on several sites only once.
 - **Any period.** Last 24 hours, last week, last month, or *since your last search*, with new jobs marked **NEW**.
-- **Precise title rules.** Titles you'd take (*Software* or *IT*) plus words every title must contain (*Intern / Co-op*), combined into the right search queries. General titles like "Engineering Intern" get a second look at the description.
+- **Precise title rules.** Titles you'd take (*Software* or *IT*) plus words every title must contain (*Intern / Co-op*), combined into the right search queries. Other words for the same thing count too (*Student* for *Intern*, *Full-Stack Developer* for *Software*), and general titles like "Engineering Intern" get a second look at the description.
 - **A match score you can read.** Each job shows which of your skills it mentions and what else was checked: experience, pay against your minimum, location. Anything filtered out says why and is one click away.
 - **Location you can trust.** Jobs near your city within your radius, plus remote jobs that are *actually* remote (see [engineering notes](#engineering-notes)).
 - **Honest CV tailoring.** Rewrites your CV for a posting using only facts from your CV, lists the gaps instead of inventing them, and exports Word or PDF. Works through the Claude API, or with a Claude subscription via a ready-to-paste message.
@@ -40,7 +40,7 @@ How well do the filters work? All 257 jobs from a real search (student software/
 |---|---:|---:|---:|---:|
 | Everything the sites returned | 257 | 21% | 100% | 0.35 |
 | Job Finder without the rules in the engineering notes | 29 | 76% | 41% | 0.53 |
-| **Job Finder now** (*Intern / Co-op*) | 40 | **95%** | **70%** | **0.81** |
+| **Job Finder** (*Intern / Co-op*) | 40 | **95%** | **70%** | **0.81** |
 | ... with four more titles | 50 | 94% | 87% | 0.90 |
 
 **Does it hold up on new jobs? Not yet.** Some rules were tuned on those 257 jobs, so a second evaluation used a random sample of new ones, labelled without seeing the app's verdict:
@@ -50,7 +50,9 @@ How well do the filters work? All 257 jobs from a real search (student software/
 | Labelled by a person | 37 | 3 | 67% | **20%** (6–51%) |
 | Plus an AI's labels for the rest | 169 | 7 | 71% | 23% (10–43%) |
 
-The app still shows a short list, but hides most of the relevant jobs: titles that say neither *Intern* nor *Co-op*, such as "Summer Student", and titles outside *Software* and *IT*, such as "Full-Stack Developer". The sample is small and the labellers often disagreed, so the exact numbers are uncertain, but the drop is too big to be chance. [What went wrong and how far to trust it](eval/README.md#results-of-the-second-evaluation).
+The app still showed a short list, but hid most of the relevant jobs: titles that say neither *Intern* nor *Co-op*, such as "Summer Student", and titles outside *Software* and *IT*, such as "Full-Stack Developer". The sample is small and the labellers often disagreed, so the exact numbers are uncertain, but the drop is too big to be chance. [What went wrong and how far to trust it](eval/README.md#results-of-the-second-evaluation).
+
+**What changed since:** words for student jobs now count as one (*Student* or *Stagiaire* for *Intern*), and *Software* and *IT* accept titles from their whole field. On the same 169 jobs, recall went from 23% to 41% and precision from 71% to 82%. That's progress, not proof: the fixes were written after seeing those jobs, so they still need [a test on new ones](eval/README.md#what-was-changed-afterwards).
 
 The evaluation also measures each rule on its own. The biggest single gain on the first search was a second look at the description for general titles, which lifted recall from 41% to 70%. On the new jobs it made no difference, a sign that it was fitted too closely to the first search. Full method, ablations, what's still missed, and limitations are in [`eval/`](eval/README.md).
 
@@ -73,7 +75,7 @@ flowchart LR
 - **Backend:** Python, FastAPI, SQLite. Searches run in a background thread that the page polls for progress. Job boards are queried through [JobSpy](https://github.com/speedyapply/JobSpy), company career pages through their public job feeds.
 - **Frontend:** plain HTML, CSS and JavaScript, no build step.
 - **AI:** the Claude API with structured outputs (a typed CV schema) and prompt caching of the CV across postings.
-- **Quality:** 160 automated tests (pytest), linting (Ruff), and an evaluation against hand-labelled data, with tests and linting run on Windows and Linux by GitHub Actions on every push.
+- **Quality:** 202 automated tests (pytest), linting (Ruff), and an evaluation against hand-labelled data, with tests and linting run on Windows and Linux by GitHub Actions on every push.
 
 ## Getting started
 
@@ -94,7 +96,7 @@ Then add your CV and preferences under **Profile & CV**, and search. The [user g
 
 ```bash
 pip install -r requirements-dev.txt
-pytest          # 160 tests, about 10 seconds, no network needed
+pytest          # 202 tests, about 10 seconds, no network needed
 ruff check .
 ```
 
@@ -107,6 +109,7 @@ Some of the problems that came up while building this, and how they were solved:
 - **Job sites' "remote" filter isn't reliable.** Asking LinkedIn for remote jobs in Canada also returned office jobs in Toronto, Vancouver and Calgary, and they were all being shown as remote. Remote results are now verified against the site's own flag, the location and title, and clear statements in the description ("fully remote", *télétravail complet*, "Work location: Remote"). A role described as hybrid or in-office wins over company boilerplate such as "the flexibility to work remotely".
 - **Word matching needs word boundaries.** "Intern" matched "International" and "IT" matched "Cybersecurity". Titles are now matched as whole words, accepting plurals and "-ship" (Internship) and common abbreviations (Sr., SW).
 - **General titles hide good jobs.** "Engineering Intern" or "Cloud Engineer Intern" don't say *Software*, so they were filtered out. Now, if the first 3,000 characters of the description mention your titles at least 3 times, the job counts as a partial match. Short acronyms like *IT* only count in capitals, because otherwise the word "it" matches everywhere, a trap the evaluation caught.
+- **Job ads don't use your words.** A blind test showed the app hid "Summer Student" for not saying *Intern*, and "Full-Stack Developer" for not saying *Software*. Must-have words for student jobs now stand for each other, and a broad title covers its field. The look-alikes are the hard part: "Student Services Advisor", "Stage Manager" and "Business Developer" are kept out, and the profile page lists what else each word accepts.
 - **Measure, don't guess.** Every matching rule can be switched off in the [evaluation](eval/README.md) to see what it's worth. Two rules turned out to make no difference, and the one that looked best on the first search didn't help on new jobs. The write-up says so.
 - **The same job on several sites.** Each posting gets an id from its normalised title, company and city, so "Toronto, ON" and "Toronto, Ontario, Canada" are recognised as the same job and their details merged.
 - **Long-running work in a web app.** A search can take a minute, so it runs in the background and the page polls for progress. Cancelling takes effect within half a second, using a `threading.Event` checked between `concurrent.futures.wait(..., FIRST_COMPLETED)` calls. Searches cut off by closing the app are marked *interrupted* on the next start, and the page resumes a search at most once, which fixed a bug where it flickered between states.
@@ -147,7 +150,7 @@ Some job sites' terms restrict automated access. This is a personal tool: keep r
 
 - Matching by meaning, not just keywords (local embeddings), measured with the same evaluation
 - Scheduled searches with notifications for strong new matches
-- Find more of the relevant jobs: more words for student jobs (*Student*, *Stage*, *Stagiaire*, and *coop* without the hyphen) and broader titles, checked on a third set of new jobs
+- A third labelled search, to test the improved matching on jobs it hasn't seen
 
 ## Acknowledgements
 

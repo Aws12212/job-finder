@@ -16,8 +16,8 @@ On Windows, double-click **`Start Job Finder.bat`**. It opens the app in your br
 
 1. **Your CV**: drop in your CV (PDF, Word or text). The app picks up the skills listed in it. With a Claude API key, it also suggests job titles and fills in your experience.
 2. **The jobs you want**:
-   - **Job titles: any of these**: a job needs to match at least one, e.g. *Developer* or *Security*.
-   - **Must be in every title: all of these** (optional): words every job title must contain, e.g. *Intern*. With the examples above, the app searches for "Developer Intern" and "Security Intern" and keeps only titles that have *Intern* plus *Developer* or *Security*. Put *Developer* and *Intern* both here to require both. Use `/` for either word: *Intern / Co-op*.
+   - **Job titles: any of these**: a job needs to match at least one, e.g. *Developer* or *Security*. *Software* and *IT* cover their whole field: *Software* also accepts titles like "Full-Stack Developer", and *IT* accepts "Cybersecurity Analyst". Use **Words to skip** for the ones you don't want.
+   - **Must be in every title: all of these** (optional): words every job title must contain, e.g. *Intern*. With the examples above, the app searches for "Developer Intern" and "Security Intern" and keeps only titles that have *Intern* plus *Developer* or *Security*. Put *Developer* and *Intern* both here to require both. Use `/` for either word: *Developer / Analyst*. Words for student jobs count as one: *Intern* also accepts *Co-op*, *Coop*, *Student*, *Stage* and *Stagiaire*.
    - **Your skills**, used to score each job.
    - **Experience** in years and months.
    - **Words to skip** in titles (e.g. "Senior" also skips "Sr.").

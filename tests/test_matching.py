@@ -2,7 +2,9 @@
 import pytest
 
 from app.matching import (
+    also_accepted,
     evaluate,
+    field_of,
     required_years,
     search_queries,
     term_in_title,
@@ -44,7 +46,7 @@ def test_term_in_title(term, title, expected):
 
 
 def test_title_similarity_whole_words_and_abbreviations():
-    assert title_similarity("Cybersecurity Incident Investigator", ["IT"]) == 0
+    assert title_similarity("Audit and Quality Associate", ["IT"]) == 0  # "it" inside "Audit" and "Quality"
     assert title_similarity("Sr. Software Dev", ["Software Developer"]) == 1  # "dev" -> developer
     assert title_similarity("Embedded C/C++ SW Developer Co-op", ["Software"]) == 1  # "sw" -> software
     assert title_similarity("Data Scientist", ["Data Analyst"]) == 0.5
@@ -80,6 +82,70 @@ def test_any_title_plus_required_word():
 )
 def test_search_queries(titles, required, expected):
     assert search_queries(profile(titles=titles, required_terms=required)) == expected
+
+
+# ---------- other words for the same thing ----------
+
+@pytest.mark.parametrize("title", [
+    "Software Developer Intern", "Developer (Co-op)", "Software Coop", "Co - op Developer", "Co\u2011op Developer",
+    "Summer Student, IT", "Étudiant(e) en informatique", "E\u0301tudiant en informatique", "Stagiaire en TI",
+    "Stage d'été - Développeur", "Développeur / Stage", "Programme de stages, TI", "Développeur en alternance",
+])
+def test_words_for_student_jobs_count_as_one(title):
+    for term in ("Intern", "Intern / Co-op", "Student", "Stage"):
+        assert title_fit(title, profile(required_terms=[term]))[1] == [], term
+
+
+@pytest.mark.parametrize("title", [
+    "International Developer", "Internal Auditor", "Student Services Advisor", "Student Success Manager",
+    "Students' Union IT Manager", "Conseiller aux étudiants", "Stage Manager", "Early-Stage Investor", "Backstage Technician",
+    "Cooperative Housing Manager", "New Graduate Developer", "Junior Developer",
+])
+def test_words_that_only_look_like_student_jobs_dont_count(title):
+    assert title_fit(title, profile(required_terms=["Intern / Co-op"]))[1] == ["Intern / Co-op"]
+
+
+def test_other_must_have_words_are_still_literal():
+    assert title_fit("Software Student", profile(required_terms=["Developer"]))[1] == ["Developer"]
+
+
+@pytest.mark.parametrize("wanted, title, expected", [
+    ("Software", "Full-Stack Developer Intern", "Software"),
+    ("Software", "Développeuse", "Software"),
+    ("Software", "Firmware Engineer Intern", "Software"),
+    ("IT", "Cybersecurity Intern", "IT"),
+    ("IT", "Service Desk Analyst", "IT"),
+    ("IT", "DevSecOps Intern", "IT"),
+    ("Finance / IT", "Network Administrator", "IT"),
+    ("Software", "Business Developer", None),
+    ("Software", "Land Developer", None),
+    ("Software", "Program Coordinator", None),
+    ("Software", "Cybersecurity Intern", None),  # that's IT
+    ("IT", "Security Guard", None),
+    ("IT", "Social Network Coordinator", None),
+    ("Software Developer", "Firmware Engineer", None),  # a precise title stays precise
+])
+def test_a_field_accepts_its_titles(wanted, title, expected):
+    assert field_of(title, [wanted]) == expected
+
+
+def test_a_title_from_the_field_scores_between_a_direct_match_and_a_general_title():
+    p = profile(titles=["Software"], required_terms=["Intern / Co-op"])
+    result = evaluate(job("Full-Stack Developer (Summer Student)"), p)
+    assert (result["filtered"], result["title_match"], result["title_field"]) == (None, 75, "Software")
+    assert result["similar_terms"] == ["Intern / Co-op"]
+    direct = evaluate(job("Software Intern"), p)
+    assert (direct["title_match"], direct["title_field"], direct["similar_terms"]) == (100, None, [])
+    skipped = evaluate(job("Full-Stack Developer Intern"), {**p, "exclude_keywords": ["Full-Stack"]})
+    assert skipped["filtered"] == "Title contains “Full-Stack”"
+
+
+def test_the_profile_says_which_other_words_count():
+    p = profile(titles=["Software", "Nurse"], required_terms=["Intern / Co-op", "Remote"])
+    assert [a["word"] for a in also_accepted(p)] == ["Intern / Co-op", "Software"]
+    assert also_accepted(p)[0]["also"] == ["Coop", "Student", "Stage", "Stagiaire"]
+    for name, examples in ((a["word"], a["also"]) for a in also_accepted(profile(titles=["Software", "IT"]))):
+        assert all(field_of(example, [name]) for example in examples)  # the page only promises what's true
 
 
 # ---------- experience ----------

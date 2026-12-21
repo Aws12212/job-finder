@@ -14,7 +14,7 @@ from . import ai, db, demo, search, tracker
 from .config import APP_VERSION, STATIC_DIR, ai_enabled, claude_model, demo_mode, hosted_mode, save_api_key
 from .cv_export import build_docx, build_html, safe_filename
 from .cv_reader import SUPPORTED, extract_text, heuristic_skills
-from .matching import evaluate, search_queries
+from .matching import also_accepted, evaluate, search_queries
 from .sources.boards import BOARD_SITES, countries
 from .sources.company_pages import detect
 
@@ -99,6 +99,7 @@ def get_profile():
     p = db.get_profile()
     p["company_pages_info"] = [{"url": u, **(detect(u) or {"type": None})} for u in p["company_pages"]]
     p["search_queries"] = search_queries(p)[: search.MAX_TITLES]
+    p["also_accepted"] = also_accepted(p)
     return p
 
 

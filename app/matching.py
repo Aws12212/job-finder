@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from datetime import date
 
 from .sources.common import ANNUAL_FACTOR, looks_remote
@@ -25,9 +26,45 @@ EXPERIENCE_SLACK = 2
 TITLE_MATCH_MIN = 0.34
 # Generic titles ("Engineering Intern", "Cloud Engineer Intern") get a second chance: if the start of the
 # description mentions your job titles often enough, the job counts as a partial title match.
-# Measured on a labelled search (see eval/): recall 41% -> 70% with precision 92% -> 95%.
+# On the first labelled search (see eval/) this raised recall from 41% to 70%. On new jobs it made no difference.
 DESCRIPTION_CHARS = 3000
 DESCRIPTION_MENTIONS = 3
+
+# A must-have word that means "a job for students" is met by any of them: ads for the same kind of job say
+# Intern, Co-op, Coop, Student, Stage or Stagiaire.
+STUDENT_TERMS = frozenset({"intern", "internship", "co-op", "coop", "co op", "student", "stage", "stagiaire",
+                           "étudiant", "étudiante", "etudiant", "etudiante"})
+STUDENT_JOB = re.compile(
+    r"\bintern(?:ship)?s?\b|\bco\s*[-‐‑–]?\s*op\b|\bstagiaires?\b|\ben alternance\b|"
+    r"(?<!aux )(?<!pour )\b[ée]tudiant(?:e?s?)\b|"
+    # Jobs that serve students aren't jobs for students.
+    r"\bstudents?\b(?!['’]|\s+(?:services?|success|affairs|life|support|advis|recruit|loan|housing|experience|"
+    r"engagement|records|accounts|information|residence|union|wellness|learning))|"
+    # French "stage" (internship), not "Stage Manager" or "Early-Stage".
+    r"(?:^|[/|–(]\s*|\bde )stages?\b(?!\s*(?:manager|director|hand|crew|lead|design|technician))|"
+    r"\bstages?\s+(?:d['’]|de\b|en\b|coop\b|pratique|rémunéré)",
+    re.I,
+)
+
+# A title that names a whole field ("Software", "IT") also accepts titles from that field that don't say its name,
+# such as "Full-Stack Developer". More precise titles ("Software Developer") are left as they are.
+_BOTH = r"\bcloud\b|\bdev\s?(?:sec\s?)?ops\b|\blinux\b"
+_SOFTWARE = re.compile(
+    r"(?<!business )(?<!land )(?<!property )(?<!estate )(?<!curriculum )(?<!content )\bdevelopers?\b|"
+    r"\bd[ée]veloppeu(?:r|se)s?\b|\bprogramm(?:er|eur|euse)s?\b|\blogiciels?\b|"
+    r"\bfull[\s-]?stack\b|\bback[\s-]?end\b|\bfront[\s-]?end\b|\bfirmware\b|\bembedded\b|"
+    r"\btest automation\b|\bQA (?:test|automation|engineer|developer)|" + _BOTH, re.I)
+_IT = re.compile(
+    r"\binformation technolog(?:y|ies)\b|\binformatique\b|\bcyber[\s-]?s[ée]curit[éy]\b|\binformation security\b|"
+    r"\bsecurity (?:analyst|engineer)|\bhelp\s?desk\b|\bservice desk\b|\bdesk(?:top|side) support\b|"
+    r"\bsystems? administrat(?:or|ion)\b|\bsysadmin\b|"
+    r"\bnetwork (?:administrat(?:or|ion)|engineer|analyst|technician|security|support)|" + _BOTH, re.I)
+FIELDS = {"software": _SOFTWARE, "software development": _SOFTWARE, "it": _IT, "information technology": _IT}
+FIELD_MATCH = 0.75  # below a title that says the word itself, above one saved by its description
+# Shown to the user, so it's clear which other words count.
+STUDENT_EXAMPLES = ["Intern", "Co-op", "Coop", "Student", "Stage", "Stagiaire"]
+FIELD_EXAMPLES = {_SOFTWARE: ["Developer", "Full-stack", "Firmware", "DevOps"],
+                  _IT: ["Cybersecurity", "Service desk", "Systems administrator", "Cloud"]}
 
 
 def count_mentions(text: str, terms: list[str]) -> int:
@@ -72,7 +109,17 @@ def title_similarity(job_title: str, desired_titles: list[str]) -> float:
         if not d:
             continue
         best = max(best, sum(1 for t in d if t in job_tokens) / len(d))
-    return best
+    return max(best, FIELD_MATCH) if field_of(job_title, desired_titles) else best
+
+
+def field_of(job_title: str, desired_titles: list[str]) -> str | None:
+    """The wanted field ("Software", "IT") that a title belongs to without saying its name."""
+    for desired in desired_titles:
+        for alt in alternatives(desired):
+            field = FIELDS.get(alt.lower())
+            if field and field.search(job_title or ""):
+                return alt
+    return None
 
 
 def _clean(items) -> list[str]:
@@ -95,12 +142,32 @@ def term_in_title(term: str, job_title: str) -> bool:
     return False
 
 
+def means_student(term: str) -> bool:
+    return any(alt.lower() in STUDENT_TERMS for alt in alternatives(term))
+
+
+def has_required(term: str, job_title: str) -> bool:
+    if term_in_title(term, job_title):
+        return True
+    return means_student(term) and STUDENT_JOB.search(unicodedata.normalize("NFC", job_title or "")) is not None
+
+
+def also_accepted(profile: dict) -> list[dict]:
+    """Which other words count for the profile's words, to show under the title fields."""
+    out = [{"word": t, "also": [w for w in STUDENT_EXAMPLES if not term_in_title(w, t)]}
+           for t in _clean(profile.get("required_terms")) if means_student(t)]
+    for title in _clean(profile.get("titles")):
+        out += [{"word": alt, "also": FIELD_EXAMPLES[FIELDS[alt.lower()]]}
+                for alt in alternatives(title) if alt.lower() in FIELDS]
+    return out
+
+
 def title_fit(job_title: str, profile: dict) -> tuple[float | None, list[str]]:
     """How a job title fits the profile's titles. Returns (score 0..1 or None, missing must-have words).
     Job titles are alternatives (any one is enough); must-have words are all required."""
     titles = _clean(profile.get("titles"))
     required = _clean(profile.get("required_terms"))
-    missing = [t for t in required if not term_in_title(t, job_title)]
+    missing = [t for t in required if not has_required(t, job_title)]
     if titles:
         return title_similarity(job_title, titles), missing
     if required:
@@ -260,9 +327,13 @@ def evaluate(job: dict, profile: dict, cutoff: date | None = None) -> dict:
         "label": "Strong" if score >= 70 else "Good" if score >= 45 else "Weak",
         "matched_skills": matched,
         "missing_terms": missing_terms,
+        # Must-have words met by another word for the same thing ("Student" for "Intern").
+        "similar_terms": [t for t in _clean(profile.get("required_terms"))
+                          if t not in missing_terms and not term_in_title(t, job.get("title", ""))],
         "is_remote": 1 if really_remote else 0,
         "title_match": round((title_score or 0) * 100),
         "title_from_description": title_from_description,
+        "title_field": field_of(job.get("title", ""), titles) if title_score == FIELD_MATCH else None,
         "required_years": req,
         "warnings": warnings,
         "salary_ok": salary_ok,
