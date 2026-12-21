@@ -53,8 +53,8 @@
     <div id="description"></div>
   </section>
   <section id="finished" class="hidden">
-    <h1>Every job has an answer.</h1>
-    <p>Use Back if you want to change one. Once you've seen the results, leave your answers as they are: changing them afterwards would spoil the test.</p>
+    <h1 id="end">Every job has an answer.</h1>
+    <p id="after">Use Back if you want to change one. Once you've seen the results, leave your answers as they are: changing them afterwards would spoil the test.</p>
     <button id="show" class="yes">Show the results</button>
     <pre id="results" class="hidden"></pre>
   </section>
@@ -74,11 +74,19 @@
 const $ = (id) => document.getElementById(id);
 let jobs = [], current = -1, busy = false;
 const visited = [];  // for Back
+// ?recheck=8,10 shows only the 8th and 10th job again, to reconsider an answer.
+const recheck = (new URLSearchParams(location.search).get("recheck") || "").split(",").map((n) => Number(n) - 1).filter((i) => i >= 0);
+const rechecked = new Set();
 
 const left = () => jobs.filter((j) => j.relevant === null).length;
 
 // The next job without an answer, starting after the current one and wrapping round to skipped ones.
 function nextOpen() {
+  if (recheck.length) {
+    const at = recheck.indexOf(current);
+    const after = [...recheck.slice(at + 1), ...recheck.slice(0, at + 1)];
+    return after.find((i) => i < jobs.length && !rechecked.has(i)) ?? -1;
+  }
   for (let step = 1; step <= jobs.length; step++) {
     const i = (current + step + jobs.length) % jobs.length;
     if (jobs[i].relevant === null) return i;
@@ -89,8 +97,9 @@ function nextOpen() {
 function show(i) {
   current = i;
   const done = jobs.length - left();
-  $("progress").textContent = `${done} of ${jobs.length} labelled`;
-  $("fill").style.width = `${(100 * done) / jobs.length}%`;
+  const [part, whole] = recheck.length ? [rechecked.size, recheck.length] : [done, jobs.length];
+  $("progress").textContent = `${part} of ${whole} ${recheck.length ? "rechecked" : "labelled"}`;
+  $("fill").style.width = `${(100 * part) / whole}%`;
   $("job").classList.toggle("hidden", i < 0);
   $("finished").classList.toggle("hidden", i >= 0);
   for (const id of ["yes", "no", "skip", "note"]) $(id).disabled = i < 0;
@@ -117,6 +126,7 @@ async function answer(relevant) {
     });
     if (!res.ok) throw new Error((await res.json()).detail);
     Object.assign(j, { relevant, reason });
+    rechecked.add(current);
     visited.push(current);
     $("note").blur();
     show(nextOpen());
@@ -149,6 +159,11 @@ document.addEventListener("keydown", (e) => {
   if (act) { e.preventDefault(); act(); }
 });
 
+if (recheck.length) {
+  $("end").textContent = "You've rechecked every job on the list.";
+  $("after").textContent = "Your answers are saved. Use Back if you want to change one.";
+  $("show").classList.add("hidden");
+}
 fetch("/api/jobs").then((r) => r.json()).then((list) => { jobs = list; show(nextOpen()); })
   .catch((err) => { $("progress").textContent = `Couldn't load the jobs: ${err.message}`; });
 </script>

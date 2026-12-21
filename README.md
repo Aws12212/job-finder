@@ -2,7 +2,7 @@
 
 A job-search assistant that runs on your own computer. It searches **Indeed, LinkedIn, Glassdoor** and companies' own career sites (**Workday, Greenhouse, Lever, Ashby**) in one go, scores every posting against your CV and preferences, and helps you tailor your CV for the jobs worth applying to. It never applies on your behalf.
 
-**On a real search, only 1 in 5 jobs the sites returned was relevant. Job Finder narrowed 257 results to a list in which 19 out of 20 were** ([evaluation](#evaluation)).
+**Its matching is measured, not assumed.** On the search the rules were tuned on, 19 out of 20 jobs shown were relevant and 70% of the relevant ones were found. A second, blind test on new jobs found only about 20% of them, which showed what to fix next ([evaluation](#evaluation)).
 
 ![Find jobs: matching jobs on the left, the selected job's details and fit on the right](docs/screenshots/find-jobs.png)
 
@@ -43,7 +43,16 @@ How well do the filters work? All 257 jobs from a real search (student software/
 | **Job Finder now** (*Intern / Co-op*) | 40 | **95%** | **70%** | **0.81** |
 | ... with four more titles | 50 | 94% | 87% | 0.90 |
 
-The evaluation also measures each rule on its own. The biggest single gain, a second look at the description for general titles, came out of this evaluation: it lifted recall from 41% to 70% while precision went *up*. Full method, ablations, what's still missed, and limitations are in [`eval/`](eval/README.md).
+**Does it hold up on new jobs? Not yet.** Some rules were tuned on those 257 jobs, so a second evaluation used a random sample of new ones, labelled without seeing the app's verdict:
+
+| | Jobs | Shown | Precision | Recall (95% interval) |
+|---|---:|---:|---:|---:|
+| Labelled by a person | 37 | 3 | 67% | **20%** (6–51%) |
+| Plus an AI's labels for the rest | 169 | 7 | 71% | 23% (10–43%) |
+
+The app still shows a short list, but hides most of the relevant jobs: titles that say neither *Intern* nor *Co-op*, such as "Summer Student", and titles outside *Software* and *IT*, such as "Full-Stack Developer". The sample is small and the labellers often disagreed, so the exact numbers are uncertain, but the drop is too big to be chance. [What went wrong and how far to trust it](eval/README.md#results-of-the-second-evaluation).
+
+The evaluation also measures each rule on its own. The biggest single gain on the first search was a second look at the description for general titles, which lifted recall from 41% to 70%. On the new jobs it made no difference, a sign that it was fitted too closely to the first search. Full method, ablations, what's still missed, and limitations are in [`eval/`](eval/README.md).
 
 ## How it works
 
@@ -64,7 +73,7 @@ flowchart LR
 - **Backend:** Python, FastAPI, SQLite. Searches run in a background thread that the page polls for progress. Job boards are queried through [JobSpy](https://github.com/speedyapply/JobSpy), company career pages through their public job feeds.
 - **Frontend:** plain HTML, CSS and JavaScript, no build step.
 - **AI:** the Claude API with structured outputs (a typed CV schema) and prompt caching of the CV across postings.
-- **Quality:** 151 automated tests (pytest), linting (Ruff), and an evaluation against hand-labelled data, with tests and linting run on Windows and Linux by GitHub Actions on every push.
+- **Quality:** 160 automated tests (pytest), linting (Ruff), and an evaluation against hand-labelled data, with tests and linting run on Windows and Linux by GitHub Actions on every push.
 
 ## Getting started
 
@@ -85,7 +94,7 @@ Then add your CV and preferences under **Profile & CV**, and search. The [user g
 
 ```bash
 pip install -r requirements-dev.txt
-pytest          # 151 tests, about 10 seconds, no network needed
+pytest          # 160 tests, about 10 seconds, no network needed
 ruff check .
 ```
 
@@ -98,7 +107,7 @@ Some of the problems that came up while building this, and how they were solved:
 - **Job sites' "remote" filter isn't reliable.** Asking LinkedIn for remote jobs in Canada also returned office jobs in Toronto, Vancouver and Calgary, and they were all being shown as remote. Remote results are now verified against the site's own flag, the location and title, and clear statements in the description ("fully remote", *télétravail complet*, "Work location: Remote"). A role described as hybrid or in-office wins over company boilerplate such as "the flexibility to work remotely".
 - **Word matching needs word boundaries.** "Intern" matched "International" and "IT" matched "Cybersecurity". Titles are now matched as whole words, accepting plurals and "-ship" (Internship) and common abbreviations (Sr., SW).
 - **General titles hide good jobs.** "Engineering Intern" or "Cloud Engineer Intern" don't say *Software*, so they were filtered out. Now, if the first 3,000 characters of the description mention your titles at least 3 times, the job counts as a partial match. Short acronyms like *IT* only count in capitals, because otherwise the word "it" matches everywhere, a trap the evaluation caught.
-- **Measure, don't guess.** Every matching rule can be switched off in the [evaluation](eval/README.md) to see what it's worth. Two rules turned out to make no difference on that search, and the write-up says so.
+- **Measure, don't guess.** Every matching rule can be switched off in the [evaluation](eval/README.md) to see what it's worth. Two rules turned out to make no difference, and the one that looked best on the first search didn't help on new jobs. The write-up says so.
 - **The same job on several sites.** Each posting gets an id from its normalised title, company and city, so "Toronto, ON" and "Toronto, Ontario, Canada" are recognised as the same job and their details merged.
 - **Long-running work in a web app.** A search can take a minute, so it runs in the background and the page polls for progress. Cancelling takes effect within half a second, using a `threading.Event` checked between `concurrent.futures.wait(..., FIRST_COMPLETED)` calls. Searches cut off by closing the app are marked *interrupted* on the next start, and the page resumes a search at most once, which fixed a bug where it flickered between states.
 - **A log instead of a column.** A job's current stage is one value, which can't say when you applied or whether a rejected application ever reached an interview. Stage changes are therefore also added to a log that is never edited, written in the same transaction as the stage itself so the two can't disagree. The reply rate goes by the current stage, so a wrong click that's corrected afterwards doesn't count as a reply.
@@ -138,7 +147,7 @@ Some job sites' terms restrict automated access. This is a personal tool: keep r
 
 - Matching by meaning, not just keywords (local embeddings), measured with the same evaluation
 - Scheduled searches with notifications for strong new matches
-- A second labelled search to confirm the evaluation results
+- Find more of the relevant jobs: more words for student jobs (*Student*, *Stage*, *Stagiaire*, and *coop* without the hyphen) and broader titles, checked on a third set of new jobs
 
 ## Acknowledgements
 

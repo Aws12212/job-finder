@@ -20,7 +20,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 JOBS = HERE / "data" / "second.jsonl"  # third-party text: stays out of git
 INFO = HERE / "second.json"
-LABELS = HERE / "labels-second.csv"
+LABELS = HERE / "labels-second.csv"  # made by a person
+FIRST_PASS = HERE / "labels-second-first-pass.csv"  # the person's answers before rechecking some of them
+AI_LABELS = HERE / "labels-second-ai.csv"  # made by an AI assistant, kept apart from the person's
 FIRST_LABELS = HERE / "labels.csv"
 RULES = (HERE.parent / "app" / "matching.py", HERE.parent / "app" / "sources" / "common.py")
 
@@ -80,7 +82,9 @@ def take_sample(found: list[dict], search: dict, size: int = SAMPLE, seed: int |
         "taken_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "search": {"started_at": search.get("started_at"), "titles": (search.get("params") or {}).get("titles"),
                    "period": (search.get("params") or {}).get("label"),
-                   "location": (search.get("params") or {}).get("location")},
+                   "location": (search.get("params") or {}).get("location"),
+                   # Sites that refused some requests, so they are under-represented here.
+                   "incomplete": sorted(search.get("errors") or {})},
         "found": len(found), "repeats_removed": len(found) - len(distinct),
         "in_first_evaluation": len(distinct) - len(fresh), "labelled_sample": len(chosen), "seed": seed,
         "rules": rules_fingerprint(),

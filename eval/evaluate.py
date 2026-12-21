@@ -46,6 +46,9 @@ def _substring_match(term: str, job_title: str) -> bool:
     return any(alt.lower() in title for alt in matching.alternatives(term))
 
 
+# Titles the first evaluation recommended adding, chosen before the second one's jobs were found.
+MORE_TITLES = ["Developer", "Firmware", "Linux", "Security"]
+
 # Each fix, and how to switch it off again for comparison.
 FIXES = {
     "remote check": lambda: [mock.patch.object(matching, "looks_remote", lambda *a: True)],
@@ -105,19 +108,63 @@ def uncertainty(result: dict, total_relevant: int) -> str:
     return "\n".join(lines)
 
 
-def report_second(markdown: bool = False) -> str:
-    """The second evaluation, with the settings the first one ended up recommending."""
-    jobs, relevant, profile = load(second.JOBS, second.LABELS, HERE / "profile.json")
+def agreement(one: dict, other: dict) -> str:
+    """How often two people (or a person and an AI) gave the same job the same label."""
+    shared = one.keys() & other.keys()
+    if not shared:
+        return "No job was labelled by both."
+    same = sum(one[i] == other[i] for i in shared)
+    share = [sum(labels[i] for i in shared) / len(shared) for labels in (one, other)]
+    by_chance = share[0] * share[1] + (1 - share[0]) * (1 - share[1])
+    # Cohen's kappa: mostly irrelevant jobs would make even two careless labellers agree often.
+    kappa = f"{(same / len(shared) - by_chance) / (1 - by_chance):.2f}" if by_chance < 1 else "undefined"
+    return (f"Both labelled {len(shared)} jobs and agreed on {same} ({same / len(shared):.0%}). Cohen's kappa: {kappa} "
+            "(0 is no better than chance, 1 is full agreement).")
+
+
+def second_results(jobs: dict, relevant: dict, profile: dict, markdown: bool) -> str:
     coop = {**profile, "required_terms": ["Intern / Co-op"]}
-    info = json.loads(second.INFO.read_text(encoding="utf-8"))
     result = run(jobs, relevant, coop)
-    rows = [("Everything the sites returned", run(jobs, relevant, None)), ("Job Finder (Intern / Co-op)", result)]
+    broader = {**coop, "titles": [*profile["titles"], *MORE_TITLES]}
+    rows = [("Everything the sites returned", run(jobs, relevant, None)), ("Job Finder (Intern / Co-op)", result),
+            ("... plus titles " + ", ".join(MORE_TITLES), run(jobs, relevant, broader))]
     rows += [(f"Without the {fix}", run(jobs, relevant, coop, (fix,))) for fix in FIXES]
-    parts = [f"{len(jobs)} jobs not used in the first evaluation, {sum(relevant.values())} labelled relevant."]
+    return table(rows, markdown) + "\n\n" + uncertainty(result, sum(relevant.values()))
+
+
+def report_second(markdown: bool = False) -> str:
+    """The second evaluation, with the settings the first one ended up recommending.
+
+    The person's labels are the result. If an AI labelled the jobs too, a second result adds its labels for the
+    jobs the person didn't get to, along with how often the two agreed.
+    """
+    if not second.AI_LABELS.exists():
+        jobs, relevant, profile = load(second.JOBS, second.LABELS, HERE / "profile.json")
+        by_ai = {}
+    else:
+        jobs, by_ai, profile = load(second.JOBS, second.AI_LABELS, HERE / "profile.json")
+        relevant = {row["id"]: row["relevant"] == "1" for row in second.read_labels(second.LABELS) if row["id"] in jobs}
+    info = json.loads(second.INFO.read_text(encoding="utf-8"))
+    by_person = {i: job for i, job in jobs.items() if i in relevant}
+    parts = [f"{len(by_person)} jobs not used in the first evaluation, {sum(relevant.values())} labelled relevant."]
+    if info["search"].get("incomplete"):
+        parts.append(f"Note: {', '.join(info['search']['incomplete'])} refused some requests during this search, "
+                     "so there are fewer jobs from there than usual.")
     if info["rules"] != second.rules_fingerprint():
         parts.append("WARNING: the matching rules changed after these jobs were chosen. If that was because of these\n"
                      "jobs, this no longer shows how the rules do on jobs they haven't seen.")
-    return "\n\n".join([*parts, table(rows, markdown), uncertainty(result, sum(relevant.values()))])
+    parts.append(second_results(by_person, relevant, profile, markdown))
+    if by_ai:
+        combined = {**by_ai, **relevant}
+        # Rechecking the jobs they disagreed on brings them closer, so agreement is measured on the first answers.
+        before = {row["id"]: row["relevant"] == "1" for row in second.read_labels(second.FIRST_PASS)}
+        changed = sum(relevant.get(i) != label for i, label in before.items())
+        parts += [f"With an AI's labels for the other {len(jobs) - len(by_person)} jobs "
+                  f"({len(jobs)} jobs, {sum(combined.values())} relevant)", agreement(before or relevant, by_ai),
+                  second_results(jobs, combined, profile, markdown)]
+        if before:
+            parts.insert(1, f"The person rechecked the jobs where an AI disagreed, and changed {changed} answers.")
+    return "\n\n".join(parts)
 
 
 def table(rows: list[tuple[str, dict]], markdown: bool) -> str:
@@ -157,7 +204,7 @@ def main() -> None:
 
     jobs, relevant, profile = load(args.snapshot, args.labels, args.profile)
     coop = {**profile, "required_terms": ["Intern / Co-op"]}
-    broader = {**coop, "titles": [*profile["titles"], "Developer", "Firmware", "Linux", "Security"]}
+    broader = {**coop, "titles": [*profile["titles"], *MORE_TITLES]}
     print(f"{len(jobs)} jobs, {sum(relevant.values())} labelled relevant.\n")
 
     settings = [

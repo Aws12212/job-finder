@@ -45,7 +45,7 @@ Each row switches one rule off (settings: *Intern / Co-op*).
 | Without the description check for general titles | 24 | 22 | 92% | 41% | 0.56 | 80% |
 | Without any of these rules | 29 | 22 | 76% | 41% | 0.53 | 70% |
 
-- **Description check for general titles** is the biggest win. Titles like "Engineering Intern" or "Cloud Engineer Intern" don't say *Software*, so they now get a second chance if the first 3,000 characters of the description mention your titles at least 3 times. Short acronyms such as *IT* only count in capitals, so the word "it" doesn't match. This rule was added *because* of this evaluation: recall went from 41% to 70% while precision went *up*. Its gain held across every setting tried (F1 0.73–0.81), so it isn't a fragile fit to this data.
+- **Description check for general titles** is the biggest win. Titles like "Engineering Intern" or "Cloud Engineer Intern" don't say *Software*, so they now get a second chance if the first 3,000 characters of the description mention your titles at least 3 times. Short acronyms such as *IT* only count in capitals, so the word "it" doesn't match. This rule was added *because* of this evaluation: recall went from 41% to 70% while precision went *up*. Its gain held across every setting tried on this search (F1 0.73–0.81), but not on new jobs: see [the second evaluation](#the-second-evaluation).
 - **Remote check** and **whole-word matching** each keep 2–3 irrelevant jobs out (office jobs in Toronto; "Intern" matching inside "International"). Whole-word matching also hides one relevant job that the old substring bug let through by accident: "IT" inside "Security" in "Information Security Analyst Co-op".
 - **Experience filter** and **Sr./SW abbreviations** make no difference on this search: student postings rarely ask for many years or say "Sr.". They matter for other searches, and have unit tests.
 
@@ -55,7 +55,7 @@ With *Intern / Co-op*, 16 relevant jobs are hidden. 14 have titles without *Soft
 
 ## Limitations
 
-- One search, 257 jobs, one person's criteria. The description-check thresholds were chosen on this same data, so a second labelled search would be the honest next step.
+- One search, 257 jobs, one person's criteria. The description-check thresholds were chosen on this same data, so these numbers are optimistic. [The second evaluation](#the-second-evaluation) found a much lower recall.
 - Some ads are counted twice: at least 12 of the 257 rows repeat a job in the same city under a slightly different company name ("Aptiv" and "Aptiv plc"), 8 of them relevant. `eval.evaluate` also prints the results with each job counted once.
 - The labels encode one reading of "relevant", and the borderline calls are listed in the `reason` column.
 
@@ -64,18 +64,46 @@ With *Intern / Co-op*, 16 relevant jobs are hidden. 14 have titles without *Soft
 The first 257 jobs can't show how well the rules do on jobs they weren't tuned on. The second evaluation can, as long as it's done fairly:
 
 - **New jobs only.** Jobs from the first evaluation are left out, and an ad found twice counts once.
-- **A random sample** of 200, so it isn't picked to look good.
-- **Blind labels.** One person labels every job by reading it. The page never shows what the app thinks, and the results stay hidden until the last answer.
+- **A random sample** of up to 200 (this search had 169 new jobs), so it isn't picked to look good.
+- **Blind labels.** A person labels the jobs by reading them, in random order. The page never shows what the app thinks, and it hides the results until the last answer.
+- **AI labels are kept apart.** The person labelled the first 37 of the 169 jobs. An AI assistant then labelled all 169 without looking at the person's answers or the app's verdicts, but it had worked on the app and knew its rules, so its labels may lean towards them. They're in their own file, [`labels-second-ai.csv`](labels-second-ai.csv). The person's labels are the main result; the report shows the combined numbers separately, with how often the two agreed.
 - **Frozen rules.** A fingerprint of the matching rules is stored with the sample, and the report warns if they were changed since.
-- **How sure it is.** The results come with a 95% interval, because 200 jobs can only narrow it down so far.
+- **How sure it is.** The results come with a 95% interval, because a sample this small can only narrow it down so far.
 
-To do it:
+### Results of the second evaluation
+
+**Recall was far lower than in the first evaluation: about 20% instead of 70%.** The list stayed short, but most relevant jobs were hidden. Even the top of the 95% interval is below the bottom of the first evaluation's (57% to 81%), so bad luck with the sample doesn't explain it.
+
+| | Jobs | Relevant | Shown | Relevant shown | Precision (95% interval) | Recall (95% interval) |
+|---|---:|---:|---:|---:|---:|---:|
+| **Labelled by the person** | 37 | 10 | 3 | 2 | 67% (21–94%) | **20% (6–51%)** |
+| Person, plus the AI for the other 132 | 169 | 22 | 7 | 5 | 71% (36–92%) | 23% (10–43%) |
+| ... with the four titles the first evaluation recommended | 169 | 22 | 10 | 8 | 80% (49–94%) | 36% (20–57%) |
+
+**Why it dropped**
+
+- **The description check didn't carry over.** It was the biggest win on the first search (recall 41% to 70%), and its threshold was chosen there. Here it found no extra relevant job and let one chip-evaluation internship through. Descriptions of clear software jobs often never say *Software* or *IT*: "Co-op or Intern, Full-Stack Developer" doesn't once.
+- **Titles without *Intern* or *Co-op*** hid 7 of the 17 missed jobs. Four are student jobs: "Summer Student", "EDC Student / New Grad Positions", its French version, and a French ad that says *stagiaire* and "coop", which the app doesn't recognise without the hyphen. The other three aren't student jobs (see below).
+- **Titles outside *Software* and *IT*** hid the other 10, such as cybersecurity, full-stack, Salesforce, and analyst roles that turn out to be Python work.
+- **Whole-word matching** kept two irrelevant jobs out, but also hid two relevant ones that the old bug let through by accident, because the letters "it" are inside "Cybersecurity" and "Quality".
+
+**How far to trust this**
+
+- **The person labelled only 37 jobs**, so the intervals are wide. With 3 and 7 jobs shown, precision can't be judged at all.
+- **The labellers didn't agree well.** On the 37 jobs both labelled, they first gave the same answer on 25 (68%, Cohen's kappa 0.22). The person then rechecked the 12 others, knowing the AI disagreed, and changed 6. The first answers are kept in [`labels-second-first-pass.csv`](labels-second-first-pass.csv).
+- **"Relevant" is still read more broadly here.** Three jobs the person kept aren't student jobs, which the app is set to look for. Leaving them out gives a recall of 29% (2 of 7), so they don't explain the drop. The person also counted an internship only for University of Waterloo students as relevant; the AI, and the first evaluation, didn't.
+- **Repeated ads.** A few appear twice under different companies or places, so they count twice.
+- LinkedIn refused some requests during this search, so it has fewer jobs than usual.
+
+These jobs have now been seen. If the rules are improved because of them, only a third set of new jobs can show whether it worked.
+
+### How to do it
 
 1. In Job Finder, search for the same kind of jobs as the first time (titles *Software* and *IT*, must-have *Intern / Co-op*, Ottawa and remote) over the **last month**.
 2. Run `python -m eval.label`, or double-click `Label jobs.bat` on Windows. Press **R** for relevant, **N** for not relevant, **S** to decide later and **←** to go back. Every answer is saved, so you can stop and continue another time.
 3. After the last job, click **Show the results**, or run `python -m eval.evaluate --second`.
 
-The labels go to `labels-second.csv` and the details of the sample to `second.json`. Both belong in the repository, whatever the result is.
+The person's labels go to `labels-second.csv` and the details of the sample to `second.json`. Both belong in the repository, whatever the result is. To look at some jobs again, open the page with their numbers: `http://127.0.0.1:8767/?recheck=8,10`.
 
 ## Run it
 
