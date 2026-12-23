@@ -1,4 +1,4 @@
-"""SQLite storage: profile, search history, jobs seen, and tailored CVs."""
+"""SQLite storage: profile, search history and jobs seen."""
 from __future__ import annotations
 
 import json
@@ -55,12 +55,6 @@ CREATE TABLE IF NOT EXISTS search_results (
     search_id INTEGER NOT NULL,
     job_id    TEXT NOT NULL,
     PRIMARY KEY (search_id, job_id)
-);
-CREATE TABLE IF NOT EXISTS tailored (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    job_id     TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    result     TEXT NOT NULL
 );
 -- The application tracker's log: one row per stage change, added and never edited, so a job's
 -- rows are its timeline. An empty stage means "not tracked" (before saving, or after removing).
@@ -123,7 +117,6 @@ def init() -> None:
 DEFAULT_PROFILE: dict[str, Any] = {
     "cv_text": "",
     "cv_filename": "",
-    "cv_structured": None,
     "titles": [],            # a job title must match at least one of these
     "required_terms": [],    # ...and contain every one of these words (e.g. "Intern")
     "skills": [],
@@ -160,7 +153,8 @@ def set_setting(key: str, value: Any) -> None:
 
 def get_profile() -> dict[str, Any]:
     stored = get_setting("profile", {}) or {}
-    return {**DEFAULT_PROFILE, **stored}
+    # Only settings this version knows: an older one may have stored others.
+    return {**DEFAULT_PROFILE, **{k: v for k, v in stored.items() if k in DEFAULT_PROFILE}}
 
 
 def save_profile(profile: dict[str, Any]) -> dict[str, Any]:
@@ -308,31 +302,18 @@ def history_counts() -> dict:
             "searches": one("SELECT COUNT(*) FROM searches"),
             "jobs": one("SELECT COUNT(*) FROM jobs"),
             "saved": one(f"SELECT COUNT(*) FROM jobs WHERE {TRACKED}"),
-            "tailored": one("SELECT COUNT(*) FROM tailored"),
         }
 
 
-def clear_history(keep_saved: bool, keep_tailored: bool) -> dict:
+def clear_history(keep_saved: bool) -> dict:
     """Start fresh: forget past searches and the jobs they found. The profile and CV stay.
-    Tracked jobs (saved, applied, ...) and tailored CVs are kept when asked, with the jobs they
-    belong to. Not keeping tracked jobs also empties the tracker for a job kept for its CV."""
+    Tracked jobs (saved, applied, ...) are kept when asked, with their timelines."""
     with connect() as conn:
         conn.execute("DELETE FROM search_results")
         searches = conn.execute("DELETE FROM searches").rowcount
-        tailored = 0 if keep_tailored else conn.execute("DELETE FROM tailored").rowcount
-        keep = []
-        if keep_saved:
-            keep.append(TRACKED)
-        else:
-            conn.execute(f"UPDATE jobs SET status = '' WHERE {TRACKED}")
-            conn.execute("DELETE FROM status_changes")
-        if keep_tailored:
-            keep.append("id IN (SELECT job_id FROM tailored)")
-        where = f" WHERE NOT ({' OR '.join(keep)})" if keep else ""
-        jobs = conn.execute(f"DELETE FROM jobs{where}").rowcount
+        jobs = conn.execute("DELETE FROM jobs" + (f" WHERE NOT ({TRACKED})" if keep_saved else "")).rowcount
         conn.execute("DELETE FROM status_changes WHERE job_id NOT IN (SELECT id FROM jobs)")
-        conn.execute("UPDATE jobs SET status = '' WHERE status = 'hidden'")
-    return {"searches": searches, "jobs": jobs, "tailored": tailored}
+    return {"searches": searches, "jobs": jobs}
 
 
 def set_job_status(job_id: str, status: str, at: str | None = None) -> bool:
@@ -352,50 +333,3 @@ def set_job_status(job_id: str, status: str, at: str | None = None) -> bool:
                 (job_id, before, after, at or now_iso()),
             )
     return True
-
-
-# ---------- tailored CVs ----------
-
-def save_tailored(job_id: str, result: dict) -> int:
-    with connect() as conn:
-        cur = conn.execute(
-            "INSERT INTO tailored(job_id, created_at, result) VALUES(?,?,?)",
-            (job_id, now_iso(), json.dumps(result)),
-        )
-        return int(cur.lastrowid)
-
-
-def get_tailored(tid: int) -> dict | None:
-    with connect() as conn:
-        row = conn.execute(
-            "SELECT t.*, j.title AS job_title, j.company AS job_company, j.url AS job_url "
-            "FROM tailored t LEFT JOIN jobs j ON j.id = t.job_id WHERE t.id=?",
-            (tid,),
-        ).fetchone()
-    if not row:
-        return None
-    d = dict(row)
-    d["result"] = json.loads(d["result"])
-    return d
-
-
-def list_tailored() -> list[dict]:
-    with connect() as conn:
-        rows = conn.execute(
-            "SELECT t.id, t.job_id, t.created_at, t.result, j.title AS job_title, "
-            "j.company AS job_company, j.url AS job_url "
-            "FROM tailored t LEFT JOIN jobs j ON j.id = t.job_id ORDER BY t.id DESC"
-        ).fetchall()
-    out = []
-    for r in rows:
-        d = dict(r)
-        res = json.loads(d.pop("result"))
-        d["fit_score"] = res.get("fit_score")
-        d["fit_summary"] = res.get("fit_summary")
-        out.append(d)
-    return out
-
-
-def delete_tailored(tid: int) -> None:
-    with connect() as conn:
-        conn.execute("DELETE FROM tailored WHERE id=?", (tid,))

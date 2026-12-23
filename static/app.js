@@ -1,6 +1,6 @@
 "use strict";
 
-const APP_VERSION = "11";  // keep in step with APP_VERSION in app/config.py
+const APP_VERSION = "12";  // keep in step with APP_VERSION in app/config.py
 
 /* ================= helpers ================= */
 const $ = (s, root = document) => root.querySelector(s);
@@ -132,7 +132,6 @@ function sourceLabel(key) {
   return site ? site.label : COMPANY_SOURCES[key] || key;
 }
 const sourcesText = (j) => (j.sources || "").split(",").filter(Boolean).map(sourceLabel).join(", ");
-function scoreClass(n) { return n >= 70 ? "Strong" : n >= 45 ? "Good" : "Weak"; }
 
 /* The application tracker's stages (app/tracker.py), in the order an application moves through them. */
 const STAGES = { saved: "Saved", applied: "Applied", interview: "Interview", offer: "Offer", rejected: "Rejected" };
@@ -159,8 +158,6 @@ const state = {
   visible: [],
   activeId: null,       // job shown in the details pane
   details: {},          // job id -> full job (with description)
-  selected: new Set(),  // ticked jobs
-  tailoring: false,
   runningSearchId: null,
   resumed: new Set(),   // searches already picked up after a page load
 };
@@ -169,7 +166,6 @@ const state = {
 function showTab(name) {
   state.tab = name;
   $$(".tab").forEach((t) => t.classList.toggle("active", t.id === "tab-" + name));
-  if (name === "tailored") loadTailored();
   if (name === "search") {
     renderSearchSummary();
     if (state.profileChanged) { state.profileChanged = false; loadJobs(state.view === "search" && state.search ? state.search.id : undefined); }
@@ -189,25 +185,6 @@ $$(".links button").forEach((b) => b.addEventListener("click", () => {
     if (state.view !== n) setView(n);
   } else showTab(n);
 }));
-
-function renderAiStatus() {
-  const pill = $("#aiStatus");
-  if (state.meta.ai_enabled) {
-    pill.className = "pill on";
-    pill.textContent = "AI ready";
-    pill.title = `Automatic CV reading and tailoring with ${state.meta.model}`;
-    pill.onclick = null;
-    $("#keyStatus").textContent = "A key is saved. Paste a new one to replace it.";
-  } else {
-    pill.className = "pill clickable";
-    pill.textContent = state.meta.demo ? "Demo · sample data" : "Using Copy for Claude";
-    pill.title = "No API key set, so tailoring runs through Copy for Claude. Click to add a key (optional).";
-    pill.onclick = () => { showTab("profile"); $("#apiKey").focus(); };
-    $("#keyStatus").textContent = "No key yet. Job search and Copy for Claude work without it.";
-  }
-  if (state.jobs.length) renderJobs();
-  updateSelectionBar();
-}
 
 /* ================= profile ================= */
 const chipRenderers = {};
@@ -333,8 +310,7 @@ function renderCvInfo() {
   info.replaceChildren(
     el("span", { class: "ok" }, "✓ "),
     el("b", {}, p.cv_filename || "Pasted CV text"),
-    ` · ${words.toLocaleString()} words`,
-    p.cv_structured ? " · read by AI" : "");
+    ` · ${words.toLocaleString()} words`);
 }
 
 function renderPagesInfo() {
@@ -377,7 +353,7 @@ async function saveProfile() {
   }
 }
 
-/* ---------- CV upload & AI reading ---------- */
+/* ---------- CV upload ---------- */
 const dz = $("#dropzone");
 ["dragenter", "dragover"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("over"); }));
 ["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("over"); }));
@@ -392,54 +368,11 @@ async function uploadCv(file) {
     state.profile = await api("/api/cv", { method: "POST", body: fd });
     renderProfile();
     toast("CV loaded");
-    if (state.meta.ai_enabled) analyzeCv();
   } catch (err) {
     renderCvInfo();
     toast(err.message, true);
   }
 }
-
-$("#analyzeBtn").addEventListener("click", analyzeCv);
-async function analyzeCv() {
-  if (!state.profile.cv_text) { toast("Upload your CV first.", true); return; }
-  if (!state.meta.ai_enabled) { toast("Reading your CV needs an API key (see below). You can type your job titles and skills yourself instead.", true); return; }
-  const btn = $("#analyzeBtn");
-  btn.disabled = true;
-  const box = $("#suggestions");
-  box.replaceChildren(el("div", { class: "loading" }, el("span", { class: "spinner" }), "Reading your CV… this takes about half a minute."));
-  try {
-    const res = await api("/api/cv/analyze", { method: "POST" });
-    state.profile = res.profile;
-    renderProfile();
-    const s = res.suggestion;
-    const missing = s.suggested_titles.filter((t) => !state.profile.titles.some((x) => x.toLowerCase() === t.toLowerCase()));
-    box.replaceChildren(el("div", { class: "suggest" },
-      el("div", {}, el("b", {}, "Done. "), `Your skills and experience are filled in (${state.profile.skills.length} skills, ${s.years_experience} years).`),
-      missing.length ? el("div", { style: "margin-top:8px" }, "More job titles that fit your CV (click to add):") : null,
-      missing.length ? el("div", { class: "chips" }, missing.map((t) =>
-        el("span", { class: "chip", role: "button", tabindex: "0", onclick: (e) => {
-          state.profile.titles.push(t); chipRenderers.titles(); saveSoon(); e.currentTarget.remove();
-        } }, "+ " + t))) : null));
-    toast("CV read. Check the job titles and skills, then search.");
-  } catch (err) {
-    box.replaceChildren();
-    toast(err.message, true);
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-$("#saveKey").addEventListener("click", async () => {
-  const key = $("#apiKey").value.trim();
-  if (!key) return toast("Paste your API key first.", true);
-  try {
-    await api("/api/apikey", { method: "POST", body: { key } });
-    $("#apiKey").value = "";
-    state.meta.ai_enabled = true;
-    renderAiStatus();
-    toast("API key saved");
-  } catch (err) { toast(err.message, true); }
-});
 
 /* ================= search ================= */
 $$("#periods button").forEach((b) => b.addEventListener("click", () => {
@@ -637,8 +570,6 @@ async function loadJobs(searchId) {
     state.search = data.search;
     state.jobs = data.jobs;
     if (data.tracker) state.tracker = data.tracker;
-    state.selected.clear();
-    updateSelectionBar();
     renderJobs();
     renderErrors();
     refreshTracker();
@@ -720,24 +651,20 @@ function rowKicker(j) {
   if (isTracked(j)) return [STAGES[j.status], "ochre"];
   if (j.filtered) return ["Filtered out", "muted"];
   if (j.is_new && state.view === "search") return ["New", "new"];
-  if (j.tailored_id) return ["CV tailored", "fern"];
   return null;
 }
 
 function jobRow(j) {
-  const selected = state.selected.has(j.id);
   const row = el("article", {
     class: `jrow${isFiltered(j) && !isTracked(j) ? " filtered" : ""}${j.id === state.activeId ? " active" : ""}`,
     "data-id": j.id, tabindex: "0", "aria-label": `${j.title} at ${j.company || "unknown company"}`,
   });
-  row.addEventListener("click", (e) => { if (!e.target.closest("input, a, button")) selectJob(j.id); });
+  row.addEventListener("click", () => selectJob(j.id));
   row.addEventListener("keydown", (e) => { if (e.key === "Enter") selectJob(j.id); });
   const kick = rowKicker(j);
   const pay = fmtPayShort(j);
   const meta = [j.company, j.location, postedLabel(j.date_posted)].filter(Boolean);
   row.append(
-    el("input", { type: "checkbox", "aria-label": "Select for tailoring", checked: selected,
-      onchange: (e) => toggleSelect(j.id, e.target.checked) }),
     el("div", { class: `score ${j.label}`, title: `Match ${j.score}/100` }, String(j.score), el("small", {}, "match")),
     el("div", {},
       kick ? el("div", { class: `kick ${kick[1]}` }, kick[0]) : null,
@@ -893,7 +820,6 @@ function timeline(history) {
 
 function detailContent(j, full) {
   const link = j.url_direct || j.url;
-  const ai = state.meta.ai_enabled;
   const tracked = isTracked(j);
   const flagged = !tracked && (j.status === "hidden" || j.filtered);
   const crumb = tracked ? [STAGES[j.status], `${j.label} match`, postedLabel(j.date_posted)].filter(Boolean).join(" · ")
@@ -906,15 +832,11 @@ function detailContent(j, full) {
     el("h2", {}, j.title),
     el("div", { class: "dsub" }, [j.company, j.location, j.is_remote ? "Remote" : null].filter(Boolean).join(" · ")),
     el("div", { class: "actions" },
-      el("button", { class: "primary", title: COPY_HINT, onclick: () => copyForClaude([j]) }, "Copy for Claude"),
-      j.tailored_id
-        ? el("button", { onclick: () => openTailored(j.tailored_id) }, "View tailored CV")
-        : ai ? el("button", { onclick: () => tailorOne(j) }, "Tailor automatically") : null,
+      isHttp(link) ? el("a", { class: "btn primary", href: link, target: "_blank", rel: "noopener noreferrer" }, "Open posting ↗") : null,
       tracked ? null : [
         el("button", { onclick: () => setStatus(j, "saved") }, "☆ Save"),
         el("button", { title: "Keep track of it in My applications", onclick: () => setStatus(j, "applied") }, "✓ I applied"),
-        el("button", { onclick: () => setStatus(j, j.status === "hidden" ? "" : "hidden") }, j.status === "hidden" ? "Unhide" : "Hide")],
-      isHttp(link) ? el("a", { class: "btn", href: link, target: "_blank", rel: "noopener noreferrer" }, "Open posting ↗") : null),
+        el("button", { onclick: () => setStatus(j, j.status === "hidden" ? "" : "hidden") }, j.status === "hidden" ? "Unhide" : "Hide")]),
     tracked ? stagePicker(j) : null,
     timeline(full?.history),
     el("div", { class: "facts" },
@@ -953,20 +875,6 @@ async function setStatus(j, status) {
     if (!$("#drawer").classList.contains("hidden") && $("#drawerKicker").textContent === "Job posting") openJob(j);
   } catch (err) { toast(err.message, true); }
 }
-
-function toggleSelect(id, on) {
-  if (on) state.selected.add(id); else state.selected.delete(id);
-  updateSelectionBar();
-}
-function updateSelectionBar() {
-  const n = state.selected.size;
-  const ai = !!state.meta?.ai_enabled;
-  $("#tailorSelected").classList.toggle("hidden", !ai);
-  $("#copySelected").classList.toggle("primary", !ai);
-  $("#selectionBar").classList.toggle("hidden", n === 0 && !state.tailoring);
-  if (!state.tailoring) $("#selCount").textContent = `${n} job${n === 1 ? "" : "s"} selected`;
-}
-$("#clearSel").addEventListener("click", () => { state.selected.clear(); updateSelectionBar(); renderJobs(); });
 
 // The count in the menu and the numbers on My applications.
 async function refreshTracker() {
@@ -1011,200 +919,6 @@ async function openJob(j) {
   }
 }
 
-/* ================= Copy for Claude (uses the person's Claude subscription, no API key) ================= */
-const COPY_HINT = "Copies your CV, this job and tailoring instructions, to paste into Claude";
-const CLAUDE_URL = "https://claude.ai/new";
-const MAX_COPY_JOBS = 5;
-
-async function copyForClaude(jobs) {
-  if (!state.profile.cv_text) { toast("Upload your CV in Profile & CV first.", true); return; }
-  if (jobs.length > MAX_COPY_JOBS) { toast(`Pick up to ${MAX_COPY_JOBS} jobs at a time for one Claude message.`, true); return; }
-  const promptPromise = api("/api/claude-prompt", { method: "POST", body: { job_ids: jobs.map((j) => j.id) } }).then((r) => r.prompt);
-  let copied = false;
-  try {
-    // Passing a promise keeps the click's permission to write to the clipboard while the text loads.
-    if (window.ClipboardItem && navigator.clipboard?.write) {
-      await navigator.clipboard.write([new ClipboardItem({ "text/plain": promptPromise.then((t) => new Blob([t], { type: "text/plain" })) })]);
-    } else {
-      await navigator.clipboard.writeText(await promptPromise);
-    }
-    copied = true;
-  } catch { /* shown as "Copy message" below */ }
-  let prompt;
-  try { prompt = await promptPromise; } catch (err) { toast(err.message, true); return; }
-  showClaudePanel(jobs, prompt, copied);
-}
-
-function showClaudePanel(jobs, prompt, copied) {
-  const one = jobs.length === 1;
-  const body = openDrawer("Tailor with your Claude subscription",
-    one ? jobs[0].title : `${jobs.length} jobs`,
-    one ? [jobs[0].company, jobs[0].location].filter(Boolean).join(" · ") : jobs.map((j) => j.title).join(" · "));
-  const text = el("textarea", { rows: "16", readonly: true, "aria-label": "Message for Claude" });
-  text.value = prompt;
-  const copyBtn = el("button", { class: copied ? null : "primary" }, copied ? "Copy again" : "Copy message");
-  copyBtn.addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText(prompt); }
-    catch { text.select(); document.execCommand("copy"); }
-    copyBtn.textContent = "✓ Copied";
-  });
-  body.append(
-    el("ol", { class: "steps" },
-      el("li", {}, copied ? el("b", {}, "Copied to your clipboard. ") : el("b", {}, "Click Copy message. "),
-        `It contains your CV, the job posting${one ? "" : "s"} and instructions to keep everything truthful.`),
-      el("li", {}, "Open ", el("a", { href: CLAUDE_URL, target: "_blank", rel: "noopener noreferrer" }, "claude.ai"),
-        " or the Claude app, start a new chat and paste with Ctrl+V."),
-      el("li", {}, `Claude replies with a fit score, what matches, gaps, what it changed and the tailored CV${one ? "" : " for each job"}. ` +
-        "Paste the CV into Word, or ask Claude for a .docx file. Check it before you send it.")),
-    el("div", { class: "drawer-actions" },
-      el("a", { class: copied ? "btn primary" : "btn", href: CLAUDE_URL, target: "_blank", rel: "noopener noreferrer" }, "Open Claude ↗"),
-      copyBtn),
-    el("details", {}, el("summary", {}, "See the message"), text));
-  if (copied) toast("Copied. Paste it into Claude.");
-}
-
-$("#copySelected").addEventListener("click", () => copyForClaude(state.jobs.filter((j) => state.selected.has(j.id))));
-
-/* ================= automatic tailoring (API key) ================= */
-function canTailor() {
-  if (!state.meta.ai_enabled) { toast("Automatic tailoring needs an API key. Use Copy for Claude instead.", true); return false; }
-  if (!state.profile.cv_text) { toast("Upload your CV in Profile & CV first.", true); return false; }
-  return true;
-}
-
-async function tailorOne(j) {
-  if (!canTailor()) return;
-  const body = openDrawer("Tailoring your CV", j.title, [j.company, j.location].filter(Boolean).join(" · "));
-  body.append(el("div", { class: "loading" }, el("span", { class: "spinner" }),
-    "Rewriting your CV for this job… this usually takes 30–90 seconds. Only facts from your CV are used."));
-  try {
-    const t = await api(`/api/jobs/${j.id}/tailor`, { method: "POST" });
-    j.tailored_id = t.id;
-    renderJobs();
-    refreshTailoredCount();
-    if (!$("#drawer").classList.contains("hidden") && $("#drawerTitle").textContent === j.title) renderTailoredDrawer(t);
-  } catch (err) {
-    body.replaceChildren(el("p", {}, "Couldn't tailor the CV: " + err.message));
-  }
-}
-
-$("#tailorSelected").addEventListener("click", async () => {
-  if (!canTailor() || state.tailoring) return;
-  const jobs = state.jobs.filter((j) => state.selected.has(j.id));
-  if (!jobs.length) return;
-  state.tailoring = true;
-  $("#tailorSelected").disabled = true;
-  let done = 0, failed = 0;
-  const update = () => { $("#selCount").textContent = `Tailoring… ${done + failed} of ${jobs.length} done`; };
-  update();
-  const queue = [...jobs];
-  async function worker() {
-    while (queue.length) {
-      const j = queue.shift();
-      try {
-        const t = await api(`/api/jobs/${j.id}/tailor`, { method: "POST" });
-        j.tailored_id = t.id; done++;
-      } catch (err) {
-        failed++;
-        toast(`${j.title}: ${err.message}`, true);
-      }
-      update();
-    }
-  }
-  await Promise.all([worker(), worker()]);
-  state.tailoring = false;
-  state.selected.clear();
-  $("#tailorSelected").disabled = false;
-  updateSelectionBar();
-  renderJobs();
-  refreshTailoredCount();
-  toast(`${done} tailored CV${done === 1 ? "" : "s"} ready${failed ? `, ${failed} failed` : ""}. See Tailored CVs.`);
-});
-
-async function openTailored(id) {
-  const body = openDrawer("Tailored CV", "Loading…", "");
-  body.append(el("div", { class: "loading" }, el("span", { class: "spinner" }), "Loading…"));
-  try {
-    renderTailoredDrawer(await api(`/api/tailored/${id}`));
-  } catch (err) { body.replaceChildren(el("p", {}, err.message)); }
-}
-
-function list(items) { return el("ul", {}, (items || []).map((i) => el("li", {}, i))); }
-
-function cvPreview(cv) {
-  const entry = (bold, rest, right, sub, bullets) => [
-    el("div", { class: "entry" }, el("span", {}, el("b", {}, bold), rest ? ` — ${rest}` : ""), el("span", { class: "muted" }, right)),
-    sub ? el("div", { class: "muted" }, el("i", {}, sub)) : null,
-    bullets && bullets.length ? list(bullets) : null,
-  ];
-  return el("div", { class: "cv-preview" },
-    el("h1", {}, cv.name),
-    cv.headline ? el("div", {}, el("b", {}, cv.headline)) : null,
-    cv.contact?.length ? el("div", { class: "muted" }, cv.contact.join("  |  ")) : null,
-    cv.summary ? [el("h3", {}, "Summary"), el("p", {}, cv.summary)] : null,
-    cv.skills?.length ? [el("h3", {}, "Skills"), el("p", {}, cv.skills.join("  •  "))] : null,
-    cv.experience?.length ? [el("h3", {}, "Experience"), cv.experience.map((x) => entry(x.title, x.company, x.dates, x.location, x.bullets))] : null,
-    cv.education?.length ? [el("h3", {}, "Education"), cv.education.map((x) => entry(x.degree, x.institution, x.dates, x.location, x.details))] : null,
-    cv.certifications?.length ? [el("h3", {}, "Certifications"), list(cv.certifications)] : null,
-    (cv.extra_sections || []).filter((s) => s.items?.length).map((s) => [el("h3", {}, s.heading), list(s.items)]));
-}
-
-function renderTailoredDrawer(t) {
-  const r = t.result;
-  const body = openDrawer("Tailored CV", t.job_title || "Job", t.job_company || "");
-  body.append(
-    el("div", { class: "drawer-actions" },
-      el("a", { class: "btn primary", href: `/api/tailored/${t.id}/docx` }, "Download Word (.docx)"),
-      el("a", { class: "btn", href: `/api/tailored/${t.id}/view`, target: "_blank", rel: "noopener" }, "Printable view / PDF"),
-      isHttp(t.job_url) ? el("a", { class: "btn", href: t.job_url, target: "_blank", rel: "noopener noreferrer" }, "Open job posting ↗") : null),
-    el("div", { class: "fit-box" },
-      el("div", { class: `big ${scoreClass(r.fit_score)}` }, String(r.fit_score)),
-      el("div", {}, el("b", { style: "font-family:var(--serif);font-size:17px" }, "How well you fit this job"), el("div", {}, r.fit_summary))),
-    el("div", { class: "cols" },
-      el("div", { class: "box good" }, el("h4", {}, "What matches"), list(r.matched_requirements)),
-      el("div", { class: "box gap" }, el("h4", {}, "Gaps to consider"),
-        r.gaps?.length ? list(r.gaps) : el("div", { class: "muted" }, "None found."),
-        r.gaps?.length ? el("div", { class: "hint", style: "margin-top:6px" }, "These weren't added to your CV. Only add them if they're true for you.") : null),
-      el("div", { class: "box full" }, el("h4", {}, "What was changed"), list(r.changes))),
-    cvPreview(r.cv));
-}
-
-/* ---------- Tailored CVs page ---------- */
-async function refreshTailoredCount() {
-  try {
-    const items = await api("/api/tailored");
-    $("#tailoredCount").textContent = items.length || "";
-    return items;
-  } catch { return []; }
-}
-
-async function loadTailored() {
-  const box = $("#tailoredList");
-  const items = await refreshTailoredCount();
-  if (!items.length) {
-    box.replaceChildren(el("div", { class: "empty" }, el("h3", {}, "No tailored CVs here yet"),
-      el("div", {}, state.meta.ai_enabled
-        ? "In Find jobs, click “Tailor automatically” on a job, or tick several jobs and tailor them together."
-        : "This page lists CVs tailored automatically with an API key. Without one, use “Copy for Claude” on a job and paste it into Claude.")));
-    return;
-  }
-  box.replaceChildren(...items.map((t) => el("div", { class: "trow" },
-    el("div", { class: `score ${scoreClass(t.fit_score || 0)}`, title: "Fit score" }, String(t.fit_score ?? "–"), el("small", {}, "fit")),
-    el("div", {},
-      el("button", { class: "ttl", onclick: () => openTailored(t.id) }, t.job_title || "Job"),
-      el("div", { class: "meta" }, [t.job_company, "made " + fmtDateTime(t.created_at)].filter(Boolean).join(" · ")),
-      el("div", { class: "muted", style: "margin-top:4px;font-size:13.5px" }, t.fit_summary || "")),
-    el("div", { class: "acts" },
-      el("button", { class: "small primary", onclick: () => openTailored(t.id) }, "View"),
-      el("a", { class: "btn small", href: `/api/tailored/${t.id}/docx` }, "Word (.docx)"),
-      el("a", { class: "btn small", href: `/api/tailored/${t.id}/view`, target: "_blank", rel: "noopener" }, "Printable / PDF"),
-      el("button", { class: "small ghost", onclick: async () => {
-        if (!confirm("Delete this tailored CV?")) return;
-        await api(`/api/tailored/${t.id}`, { method: "DELETE" });
-        loadTailored();
-      } }, "Delete")))));
-}
-
 /* ================= start ================= */
 // The public demo on the web (app/hosted.py): the visitor's own copy of the sample data.
 function showHostedDemo() {
@@ -1228,15 +942,13 @@ async function init() {
   $("#updateBanner").classList.toggle("hidden", state.meta.version === APP_VERSION);
   $("#demoBanner").classList.toggle("hidden", !state.meta.demo);
   if (state.meta.hosted) showHostedDemo();
-  $("#apiCard").classList.toggle("hidden", !!state.meta.demo);
-  renderAiStatus();
+  $("#demoPill").classList.toggle("hidden", !state.meta.demo);
   buildProfileForm();
   renderProfile();
   renderPeriodHint();
   renderSearchSummary();
   $("#heroTitle").replaceChildren("Loading", " ", el("em", {}, "your jobs…"));
   await loadJobs();
-  refreshTailoredCount();
   if (!state.profile.titles.length && !(state.profile.required_terms || []).length) showTab("profile");
 }
 
@@ -1248,25 +960,23 @@ async function openStartFresh() {
   body.append(el("div", { class: "loading" }, el("span", { class: "spinner" }), "Loading…"));
   let c;
   try { c = await api("/api/history"); } catch (err) { body.replaceChildren(el("p", {}, err.message)); return; }
-  if (!c.searches && !c.jobs && !c.tailored) {
+  if (!c.searches && !c.jobs) {
     body.replaceChildren(el("p", {}, "There's no search history yet, so you're already starting fresh."));
     return;
   }
   const keepSaved = el("input", { type: "checkbox", checked: true });
-  const keepTailored = el("input", { type: "checkbox", checked: true });
   const go = el("button", { class: "danger" }, "Clear search history");
   body.replaceChildren(
     el("p", {}, `This deletes your ${plural(c.searches, "past search")} and the ${plural(c.jobs, "job")} found so far, `
       + "so your next search starts on a clean sheet: every job counts as new again, and “Since last search” goes back to covering the last week."),
     el("p", { class: "muted" }, "This can't be undone."),
     el("div", { class: "stack" },
-      c.saved ? el("label", { class: "check" }, keepSaved, ` Keep My applications (${plural(c.saved, "job")}, with their timelines)`) : null,
-      c.tailored ? el("label", { class: "check" }, keepTailored, ` Keep my ${plural(c.tailored, "tailored CV")}`) : null),
+      c.saved ? el("label", { class: "check" }, keepSaved, ` Keep My applications (${plural(c.saved, "job")}, with their timelines)`) : null),
     el("div", { class: "drawer-actions", style: "margin-top:18px" }, go, el("button", { onclick: closeDrawer }, "Cancel")));
   go.addEventListener("click", async () => {
     go.disabled = true;
     try {
-      const r = await api("/api/history/clear", { method: "POST", body: { keep_saved: keepSaved.checked, keep_tailored: keepTailored.checked } });
+      const r = await api("/api/history/clear", { method: "POST", body: { keep_saved: keepSaved.checked } });
       closeDrawer();
       state.details = {};
       state.activeId = null;
@@ -1274,7 +984,6 @@ async function openStartFresh() {
       renderPeriodHint();
       setView("search", false);
       await loadJobs();
-      refreshTailoredCount();
       toast(`Cleared ${plural(r.searches, "search")} and ${plural(r.jobs, "job")}. You're starting fresh.`);
     } catch (err) {
       go.disabled = false;

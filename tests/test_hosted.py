@@ -79,15 +79,15 @@ def test_visitors_can_search_at_the_same_time(site, monkeypatch):
 
 def test_clearing_history_only_clears_your_own(site):
     ana, ben = site(), site()
-    ana.post("/api/history/clear", json={"keep_saved": False, "keep_tailored": False})
-    assert ana.get("/api/history").json() == {"searches": 0, "jobs": 0, "saved": 0, "tailored": 0}
+    ana.post("/api/history/clear", json={"keep_saved": False})
+    assert ana.get("/api/history").json() == {"searches": 0, "jobs": 0, "saved": 0}
     assert ben.get("/api/history").json()["saved"] == 5
 
 
 def test_a_page_load_makes_one_copy_and_bots_make_none(site):
     browser = site()
     assert list(site.folder.iterdir()) == []  # only the page so far, as a bot would fetch it
-    for path in ("meta", "profile", "jobs", "tailored"):
+    for path in ("meta", "profile", "jobs", "history"):
         assert browser.get(f"/api/{path}").status_code == 200
     assert len(list(site.folder.iterdir())) == 1
 
@@ -110,9 +110,8 @@ def test_only_a_proper_id_opens_a_copy(site, cookie):
 # ---------- what is switched off ----------
 
 @pytest.mark.parametrize(("method", "path"), [
-    ("POST", "/api/shutdown"), ("POST", "/api/apikey"), ("POST", "/api/cv"), ("POST", "/api/cv/analyze"),
-    ("POST", "/api/jobs/abc/tailor"), ("GET", "/docs"), ("GET", "/openapi.json"), ("GET", "/api/something-new"),
-    ("DELETE", "/api/profile"),
+    ("POST", "/api/shutdown"), ("POST", "/api/cv"), ("GET", "/docs"), ("GET", "/openapi.json"),
+    ("GET", "/api/something-new"), ("DELETE", "/api/profile"),
 ])
 def test_unlisted_requests_do_not_reach_the_app(site, method, path):
     response = site().request(method, path, json={"confirm": True} if method == "POST" else None)
@@ -129,15 +128,11 @@ def test_the_sample_cv_cannot_be_replaced(site):
 def test_everything_the_page_needs_works(site):
     browser = site()
     meta = browser.get("/api/meta").json()
-    assert meta["demo"] and meta["hosted"] and not meta["ai_enabled"]
+    assert meta["demo"] and meta["hosted"]
     assert demo.PROFILE["country"] in [c["value"] for c in meta["countries"]]
-    tailored = browser.get("/api/tailored").json()[0]["id"]
-    assert browser.get(f"/api/tailored/{tailored}/docx").content[:2] == b"PK"
-    assert "Jordan Rivera" in browser.get(f"/api/tailored/{tailored}/view").text
-    assert "Jordan Rivera" in browser.post("/api/claude-prompt", json={"job_ids": [job_id(browser)]}).json()["prompt"]
+    assert browser.get(f"/api/jobs/{job_id(browser)}").json()["description"]
     assert browser.get("/static/app.js").status_code == 200
     assert browser.get("/static/../app/config.py").status_code == 404
-    assert browser.delete(f"/api/tailored/{tailored}").status_code == 200
 
 
 def test_it_refuses_to_start_with_real_data(monkeypatch):

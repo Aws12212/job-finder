@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,600&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=12">
+  <link rel="stylesheet" href="/static/styles.css?v=13">
 </head>
 <body>
 <header class="mast">
@@ -16,10 +16,9 @@
   <nav class="links" aria-label="Sections">
     <button data-nav="search" class="on">Find jobs</button>
     <button data-nav="tracked">My applications <span id="trackedCount" class="cnt"></span></button>
-    <button data-nav="tailored">Tailored CVs <span id="tailoredCount" class="cnt"></span></button>
     <button data-nav="profile">Profile &amp; CV</button>
   </nav>
-  <div id="aiStatus" class="pill"></div>
+  <div id="demoPill" class="pill hidden">Demo · sample data</div>
 </header>
 <div id="demoBanner" class="demo-banner hidden">
   <b>You're trying the demo.</b> The CV and jobs are made up, searches don't go online, and nothing here touches real data.
@@ -76,13 +75,6 @@
       <div id="jobDetail" class="detail"></div>
     </div>
     <div id="emptyState" class="empty hidden"></div>
-
-    <div id="selectionBar" class="selection-bar hidden">
-      <span id="selCount"></span>
-      <button id="tailorSelected" class="primary">Tailor automatically</button>
-      <button id="copySelected" title="Copies your CV, these jobs and tailoring instructions, to paste into Claude">Copy for Claude</button>
-      <button id="clearSel" class="ghost">Clear</button>
-    </div>
   </section>
 
   <!-- ============ PROFILE ============ -->
@@ -101,11 +93,6 @@
           <div class="hint">PDF, Word (.docx) or text file</div>
         </div>
         <div id="cvInfo" class="cv-info"></div>
-        <div class="row local-only">
-          <button id="analyzeBtn">Read my CV with AI</button>
-          <span class="hint">Needs an API key. Suggests job titles and fills in your skills.</span>
-        </div>
-        <div id="suggestions"></div>
         <details>
           <summary>View <span class="local-only">or edit </span>the CV text</summary>
           <textarea id="cvText" rows="14" placeholder="Or paste your CV text here"></textarea>
@@ -162,30 +149,10 @@
         <textarea id="companyPages" rows="4" placeholder="https://company.wd5.myworkdayjobs.com/Careers&#10;https://job-boards.greenhouse.io/company"></textarea>
         <div id="companyPagesInfo" class="pages-info"></div>
       </div>
-
-      <div class="card" id="apiCard">
-        <h2>Claude API key <span class="hint">optional</span></h2>
-        <p class="muted">You don't need a key: <b>Copy for Claude</b> on any job copies your CV and the posting so you can paste them into Claude and tailor with your Claude subscription.</p>
-        <p class="muted">A key lets the app read your CV and tailor it automatically, with Word downloads. It's billed separately from your subscription (roughly 10–20 US cents per tailored CV). Get one at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>; it's saved only in this app's <code>.env</code> file on your computer.</p>
-        <div class="row">
-          <input type="password" id="apiKey" placeholder="sk-ant-…" autocomplete="off">
-          <button id="saveKey">Save key</button>
-        </div>
-        <div id="keyStatus" class="hint" style="margin-top:6px"></div>
-      </div>
     </div>
     <div class="save-status" id="saveStatus"></div>
   </section>
 
-  <!-- ============ TAILORED ============ -->
-  <section id="tab-tailored" class="tab">
-    <div class="hero">
-      <div class="eyebrow">Tailored CVs</div>
-      <h1>Your CVs, <em>fitted to each job.</em></h1>
-      <p class="lead">CVs tailored automatically with an API key are kept here, ready to download as Word or save as PDF.</p>
-    </div>
-    <div id="tailoredList" class="tailored-list"></div>
-  </section>
 </main>
 
 <div id="drawerBackdrop" class="backdrop hidden"></div>
@@ -202,6 +169,6 @@
 </aside>
 
 <div id="toast" class="toast hidden"></div>
-<script src="/static/app.js?v=12"></script>
+<script src="/static/app.js?v=13"></script>
 </body>
 </html>

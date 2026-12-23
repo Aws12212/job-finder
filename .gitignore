@@ -1,4 +1,4 @@
-# Personal data: your CV, profile, search history and tailored CVs live here.
+# Personal data: your CV, profile and search history live here.
 data/
 # Evaluation snapshots of real job postings (third-party text) stay local.
 eval/data/

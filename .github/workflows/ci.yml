@@ -36,7 +36,7 @@ jobs:
         run: docker build -t job-finder-demo .
       - name: It has no library that could contact a job site
         run: |
-          for lib in jobspy requests httpx anthropic; do
+          for lib in jobspy requests httpx; do
             if docker run --rm job-finder-demo python -c "import $lib" 2>/dev/null; then
               echo "::error::$lib is installed on the demo server"; exit 1
             fi

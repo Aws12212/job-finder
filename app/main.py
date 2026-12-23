@@ -4,15 +4,13 @@ from __future__ import annotations
 import os
 import threading
 from datetime import datetime, timedelta
-from urllib.parse import quote
 
 from fastapi import Body, FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import ai, db, demo, search, tracker
-from .config import APP_VERSION, STATIC_DIR, ai_enabled, claude_model, demo_mode, hosted_mode, save_api_key
-from .cv_export import build_docx, build_html, safe_filename
+from . import db, demo, search, tracker
+from .config import APP_VERSION, STATIC_DIR, demo_mode, hosted_mode
 from .cv_reader import SUPPORTED, extract_text, heuristic_skills
 from .matching import also_accepted, evaluate, search_queries
 from .sources.boards import BOARD_SITES, countries
@@ -38,8 +36,6 @@ def meta():
         # The full list comes from the job-board library, which is slow to load and not on the demo server.
         "countries": demo.COUNTRIES if demo_mode() else countries(),
         "sites": [{"key": k, "label": v[0], "hint": v[1]} for k, v in BOARD_SITES.items()],
-        "ai_enabled": ai_enabled(),
-        "model": claude_model(),
         "last_search": {"started_at": last["started_at"], "id": last["id"]} if last else None,
         "cv_types": list(SUPPORTED),
         "version": APP_VERSION,
@@ -60,17 +56,6 @@ def shutdown(payload: dict = Body(...)):
     print("\n  This copy was closed because Job Finder was started again. You can close this window.\n", flush=True)
     threading.Timer(0.3, lambda: os._exit(0)).start()
     return {"ok": True}
-
-
-@app.post("/api/apikey")
-def set_api_key(payload: dict = Body(...)):
-    if demo_mode():
-        raise HTTPException(400, "The demo doesn't use API keys. Start Job Finder normally to add one.")
-    key = (payload.get("key") or "").strip()
-    if not key:
-        raise HTTPException(400, "Paste your Claude API key.")
-    save_api_key(key)
-    return {"ai_enabled": True}
 
 
 # ---------------- profile & CV ----------------
@@ -129,10 +114,7 @@ def put_profile(payload: dict = Body(...)):
     if "cv_text" in payload:
         if hosted_mode():
             raise HTTPException(400, "The online demo keeps its sample CV. Run Job Finder on your own computer to use yours.")
-        text = str(payload["cv_text"] or "").strip()
-        if text != db.get_profile()["cv_text"]:
-            clean["cv_text"] = text
-            clean["cv_structured"] = None
+        clean["cv_text"] = str(payload["cv_text"] or "").strip()
     db.save_profile(clean)
     return get_profile()
 
@@ -149,33 +131,11 @@ async def upload_cv(file: UploadFile = File(...)):
     except Exception as e:
         raise HTTPException(400, f"Couldn't read that file: {e}") from e
     profile = db.get_profile()
-    update = {"cv_text": text, "cv_filename": file.filename, "cv_structured": None}
+    update = {"cv_text": text, "cv_filename": file.filename}
     if not profile["skills"]:
         update["skills"] = heuristic_skills(text)
     db.save_profile(update)
     return get_profile()
-
-
-@app.post("/api/cv/analyze")
-def analyze_cv():
-    profile = db.get_profile()
-    if not profile["cv_text"]:
-        raise HTTPException(400, "Upload your CV first.")
-    try:
-        s = ai.analyze_cv(profile["cv_text"])
-    except ai.AIError as e:
-        raise HTTPException(400, str(e)) from e
-    update: dict = {"cv_structured": s.cv.model_dump()}
-    if not profile["titles"]:
-        update["titles"] = s.suggested_titles
-    if not profile["skills"] or not profile["cv_structured"]:
-        update["skills"] = _str_list(s.key_skills)
-    if profile["years_experience"] in (None, ""):
-        update["years_experience"] = s.years_experience
-    if not profile["location"] and s.location:
-        update["location"] = s.location
-    db.save_profile(update)
-    return {"profile": get_profile(), "suggestion": s.model_dump(exclude={"cv"})}
 
 
 # ---------------- searching ----------------
@@ -220,18 +180,17 @@ def clear_history(payload: dict = Body(...)):
     """Start fresh: delete past searches and the jobs found. Profile and CV are kept."""
     if search.is_running():
         raise HTTPException(400, "A search is running. Wait for it to finish, then try again.")
-    result = db.clear_history(bool(payload.get("keep_saved", True)), bool(payload.get("keep_tailored", True)))
+    result = db.clear_history(bool(payload.get("keep_saved", True)))
     search.forget()
     return result
 
 
-def _job_summary(job: dict, profile: dict, cutoff, since: str | None, tailored: dict) -> dict:
+def _job_summary(job: dict, profile: dict, cutoff, since: str | None) -> dict:
     ev = evaluate(job, profile, cutoff)
     desc = job.pop("description") or ""
     job["snippet"] = desc[:400]
     job["has_description"] = bool(desc.strip())
     job["is_new"] = bool(since and job["first_seen"] >= since)
-    job["tailored_id"] = tailored.get(job["id"])
     job.update(ev)
     return job
 
@@ -239,19 +198,15 @@ def _job_summary(job: dict, profile: dict, cutoff, since: str | None, tailored: 
 @app.get("/api/jobs")
 def list_jobs(search_id: int | None = None, view: str = "search"):
     profile = db.get_profile()
-    tailored = {}
-    for t in reversed(db.list_tailored()):
-        tailored[t["job_id"]] = t["id"]
     if view == "tracked":
-        jobs = [_job_summary(j, profile, None, None, tailored) for j in db.tracked_jobs()]
+        jobs = [_job_summary(j, profile, None, None) for j in db.tracked_jobs()]
         return {"search": None, "jobs": jobs, "tracker": tracker.summarize(jobs)}
     record = db.get_search(search_id) if search_id else (db.list_searches(1) or [None])[0]
     if not record:
         return {"search": None, "jobs": []}
     started = datetime.fromisoformat(record["started_at"])
     cutoff = (started - timedelta(hours=record["hours"] or 168)).date()
-    jobs = [_job_summary(j, profile, cutoff, record["started_at"], tailored)
-            for j in db.jobs_for_search(record["id"])]
+    jobs = [_job_summary(j, profile, cutoff, record["started_at"]) for j in db.jobs_for_search(record["id"])]
     return {"search": record, "jobs": jobs}
 
 
@@ -272,84 +227,3 @@ def job_status(job_id: str, payload: dict = Body(...)):
     if not db.set_job_status(job_id, status):
         raise HTTPException(404, "Job not found")
     return {"ok": True, "history": db.job_history(job_id)}
-
-
-@app.post("/api/claude-prompt")
-def claude_prompt(payload: dict = Body(...)):
-    """Builds the "Copy for Claude" message: CV + posting(s) + tailoring instructions."""
-    ids = [str(i) for i in payload.get("job_ids") or []]
-    if not ids:
-        raise HTTPException(400, "Pick at least one job.")
-    if len(ids) > ai.MAX_PROMPT_JOBS:
-        raise HTTPException(400, f"Pick up to {ai.MAX_PROMPT_JOBS} jobs at a time for one Claude message.")
-    profile = db.get_profile()
-    if not profile["cv_text"]:
-        raise HTTPException(400, "Upload your CV in the Profile & CV tab first.")
-    jobs = [j for j in (db.get_job(i) for i in ids) if j]
-    if not jobs:
-        raise HTTPException(404, "Job not found")
-    return {"prompt": ai.chat_prompt(profile["cv_text"], jobs)}
-
-
-# ---------------- CV tailoring ----------------
-
-@app.post("/api/jobs/{job_id}/tailor")
-def tailor(job_id: str):
-    job = db.get_job(job_id)
-    if not job:
-        raise HTTPException(404, "Job not found")
-    profile = db.get_profile()
-    if not profile["cv_text"]:
-        raise HTTPException(400, "Upload your CV in the Profile tab first.")
-    try:
-        result = ai.tailor_cv(profile["cv_text"], job)
-    except ai.AIError as e:
-        raise HTTPException(400, str(e)) from e
-    data = result.model_dump()
-    tid = db.save_tailored(job_id, data)
-    return db.get_tailored(tid)
-
-
-@app.get("/api/tailored")
-def tailored_list():
-    return db.list_tailored()
-
-
-@app.get("/api/tailored/{tid}")
-def tailored_get(tid: int):
-    t = db.get_tailored(tid)
-    if not t:
-        raise HTTPException(404, "Not found")
-    return t
-
-
-@app.delete("/api/tailored/{tid}")
-def tailored_delete(tid: int):
-    db.delete_tailored(tid)
-    return {"ok": True}
-
-
-def _filename(t: dict) -> str:
-    cv = t["result"]["cv"]
-    return safe_filename(cv.get("name") or "CV", t.get("job_company") or "", t.get("job_title") or "")
-
-
-@app.get("/api/tailored/{tid}/docx")
-def tailored_docx(tid: int):
-    t = db.get_tailored(tid)
-    if not t:
-        raise HTTPException(404, "Not found")
-    name = _filename(t) + ".docx"
-    return Response(
-        build_docx(t["result"]["cv"]),
-        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"},
-    )
-
-
-@app.get("/api/tailored/{tid}/view", response_class=HTMLResponse)
-def tailored_view(tid: int):
-    t = db.get_tailored(tid)
-    if not t:
-        raise HTTPException(404, "Not found")
-    return build_html(t["result"]["cv"], _filename(t))

@@ -107,7 +107,7 @@ def test_restart_never_closes_a_copy_that_is_searching(client):
     assert client.post("/api/shutdown", json={"confirm": True}).status_code == 409
 
 
-# ---------- saved jobs, history, Copy for Claude ----------
+# ---------- saved jobs and history ----------
 
 def test_start_fresh_keeps_saved_jobs(client, fresh_db):
     search_id = fresh_db.create_search("week", 168, {})
@@ -116,18 +116,7 @@ def test_start_fresh_keeps_saved_jobs(client, fresh_db):
     fresh_db.finish_search(search_id, "done", 2, {})
     assert client.post(f"/api/jobs/{keep['id']}/status", json={"status": "saved"}).status_code == 200
 
-    result = client.post("/api/history/clear", json={"keep_saved": True, "keep_tailored": True}).json()
-    assert result == {"searches": 1, "jobs": 1, "tailored": 0}
+    result = client.post("/api/history/clear", json={"keep_saved": True}).json()
+    assert result == {"searches": 1, "jobs": 1}
     assert [j["title"] for j in client.get("/api/jobs?view=tracked").json()["jobs"]] == ["Keep Me"]
     assert client.get("/api/history").json()["searches"] == 0
-
-
-def test_copy_for_claude(client, fresh_db):
-    posting = make_job(title="Data Analyst")
-    fresh_db.upsert_jobs(fresh_db.create_search("week", 168, {}), [posting])
-    assert client.post("/api/claude-prompt", json={"job_ids": [posting["id"]]}).status_code == 400  # no CV yet
-    client.put("/api/profile", json={"cv_text": "Jordan Rivera, analyst with SQL experience."})
-    message = client.post("/api/claude-prompt", json={"job_ids": [posting["id"]]}).json()["prompt"]
-    assert "Data Analyst" in message and "Jordan Rivera" in message
-    too_many = client.post("/api/claude-prompt", json={"job_ids": [posting["id"]] * 6})
-    assert too_many.status_code == 400

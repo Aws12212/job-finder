@@ -3,8 +3,8 @@
 Options:
   --no-browser       don't open the browser
   --data-dir PATH    keep the profile and search history somewhere other than ./data
-  --demo             try it with made-up data: a fictional CV and sample jobs, no online searches
-                     and no AI. Runs on port 8766 in a temporary folder, so it never touches your
+  --demo             try it with made-up data: a fictional CV and sample jobs, no online searches.
+                     Runs on port 8766 in a temporary folder, so it never touches your
                      real data or a copy of Job Finder that's already running.
 """
 import json

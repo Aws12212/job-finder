@@ -123,28 +123,25 @@ def test_start_fresh_keeps_applications_at_every_stage(client, add_job):
     add_job("Not tracked")
     assert client.get("/api/history").json()["saved"] == len(tracker.STAGES)
 
-    assert clear(client, keep_saved=True, keep_tailored=True)["jobs"] == 1
+    assert clear(client, keep_saved=True)["jobs"] == 1
 
     assert len(tracked(client)["jobs"]) == len(tracker.STAGES)
     assert steps(client, ids["applied"]) == [("", "applied")]
 
 
 def test_start_fresh_can_delete_applications_with_their_history(client, fresh_db, add_job):
-    plain, with_cv = add_job("Plain"), add_job("Has a tailored CV")
-    move(client, plain, "applied")
-    move(client, with_cv, "applied")
-    fresh_db.save_tailored(with_cv, {"fit_score": 80})
+    job_id = add_job("Applied")
+    move(client, job_id, "applied")
 
-    clear(client, keep_saved=False, keep_tailored=True)
+    clear(client, keep_saved=False)
 
     assert tracked(client)["jobs"] == []
-    assert fresh_db.get_job(plain) is None
-    assert fresh_db.get_job(with_cv) is not None  # kept for its CV, but no longer an application
+    assert fresh_db.get_job(job_id) is None
     with fresh_db.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM status_changes").fetchone()[0] == 0
 
 
-# ---------- updating from a version without the tracker ----------
+# ---------- updating from an older version ----------
 
 def test_jobs_saved_before_the_tracker_existed_are_still_there(client, fresh_db, add_job):
     job_id = add_job("Saved long ago")
@@ -159,3 +156,24 @@ def test_jobs_saved_before_the_tracker_existed_are_still_there(client, fresh_db,
     assert steps(client, job_id) == []  # the old version didn't record when
     move(client, job_id, "applied")
     assert steps(client, job_id) == [("saved", "applied")]
+
+
+def test_a_database_from_the_version_with_ai_still_works(client, fresh_db, add_job):
+    kept, other = add_job("Applied"), add_job("Has a tailored CV")
+    move(client, kept, "applied")
+    client.put("/api/profile", json={"titles": ["Software"], "cv_text": "My CV"})
+    with sqlite3.connect(fresh_db.DB_PATH) as old:  # what that version also stored
+        old.execute("CREATE TABLE tailored (id INTEGER PRIMARY KEY, job_id TEXT, created_at TEXT, result TEXT)")
+        old.execute("INSERT INTO tailored VALUES (1, ?, '2026-12-15', '{}')", (other,))
+        old.execute("UPDATE settings SET value = json_set(value, '$.cv_structured', json('{\"name\": \"Me\"}'))")
+    old.close()
+
+    fresh_db.init()  # what starting the new version does
+
+    profile = client.get("/api/profile").json()
+    assert (profile["titles"], profile["cv_text"]) == (["Software"], "My CV")
+    assert "cv_structured" not in profile
+    assert clear(client, keep_saved=True) == {"searches": 2, "jobs": 1}  # one search per job
+    assert [j["id"] for j in tracked(client)["jobs"]] == [kept]
+    with fresh_db.connect() as conn:  # not shown any more, but not deleted either
+        assert conn.execute("SELECT COUNT(*) FROM tailored").fetchone()[0] == 1

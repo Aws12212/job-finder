@@ -1,8 +1,7 @@
-# What the public demo (app/hosted.py) needs. No job-board, HTTP or AI libraries, on purpose:
+# What the public demo (app/hosted.py) needs. No job-board or HTTP libraries, on purpose:
 # the demo server has nothing it could contact a job site with.
 fastapi>=0.115
 uvicorn>=0.30
 python-multipart>=0.0.9
 pypdf>=5.0
 python-docx>=1.1
-python-dotenv>=1.0

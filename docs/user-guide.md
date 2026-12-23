@@ -14,7 +14,7 @@ On Windows, double-click **`Start Job Finder.bat`**. It opens the app in your br
 
 ## First-time setup (Profile & CV)
 
-1. **Your CV**: drop in your CV (PDF, Word or text). The app picks up the skills listed in it. With a Claude API key, it also suggests job titles and fills in your experience.
+1. **Your CV**: drop in your CV (PDF, Word or text). If you haven't entered any skills yet, the app fills them in from the CV's skills section.
 2. **The jobs you want**:
    - **Job titles: any of these**: a job needs to match at least one, e.g. *Developer* or *Security*. *Software* and *IT* cover their whole field: *Software* also accepts titles like "Full-Stack Developer", and *IT* accepts "Cybersecurity Analyst". Use **Words to skip** for the ones you don't want.
    - **Must be in every title: all of these** (optional): words every job title must contain, e.g. *Intern*. With the examples above, the app searches for "Developer Intern" and "Security Intern" and keeps only titles that have *Intern* plus *Developer* or *Security*. Put *Developer* and *Intern* both here to require both. Use `/` for either word: *Developer / Analyst*. Words for student jobs count as one: *Intern* also accepts *Co-op*, *Coop*, *Student*, *Stage* and *Stagiaire*.
@@ -23,7 +23,6 @@ On Windows, double-click **`Start Job Finder.bat`**. It opens the app in your br
    - **Words to skip** in titles (e.g. "Senior" also skips "Sr.").
 3. **Where and pay**: your city and country, search radius, on-site/remote, and your minimum pay.
 4. **Where to search**: which job sites to use, plus any company career pages you want checked directly.
-5. **Claude API key** (optional): only needed for automatic CV reading and tailoring inside the app. Without one, you tailor with your Claude subscription using **Copy for Claude**. Get a key at [console.anthropic.com](https://console.anthropic.com/settings/keys). It's stored only in the `.env` file in the app folder.
 
 Everything saves automatically.
 
@@ -46,7 +45,7 @@ Jobs you haven't seen in an earlier search are marked **NEW**, and a job posted 
 
 Click a job in the list (or use the ↑ ↓ keys) to see its details on the right. Use **☆ Save** to keep a job for later, **✓ I applied** once you've sent your application, and **Hide** to dismiss it.
 
-**Start fresh** (next to the search button) deletes your past searches and the jobs found so far, so the next search starts on a clean sheet. You can keep *My applications* and your tailored CVs. Your profile and CV aren't touched.
+**Start fresh** (next to the search button) deletes your past searches and the jobs found so far, so the next search starts on a clean sheet. You can keep *My applications*. Your profile and CV aren't touched.
 
 ## My applications
 
@@ -58,24 +57,6 @@ Saved jobs and jobs you applied to are listed under **My applications**, grouped
 - **Remove** takes a job off the list. If you add it again, its timeline continues, unless you used *Start fresh* in between.
 
 A job keeps its stage when a later search finds it again.
-
-## Tailoring your CV
-
-There are two ways. Both follow the same rules and give the same kind of result.
-
-### With your Claude subscription (no API key)
-
-1. Click **Copy for Claude** on a job, or tick up to 5 jobs and click **Copy for Claude** in the bar at the bottom. The app copies one message containing your CV, the job posting(s) and the tailoring instructions.
-2. Open [claude.ai](https://claude.ai/new) or the Claude app, start a new chat, and paste (Ctrl+V).
-3. Claude replies with a fit score, what matches, gaps, what it changed, and the tailored CV for each job. Paste the CV into Word, or ask Claude for a .docx file.
-
-This uses your Pro/Max plan's normal usage. Nothing extra is billed.
-
-### Automatically, with an API key
-
-Click **Tailor automatically** on a job, or tick several jobs and use the bar at the bottom. API usage is billed separately from a Claude subscription (roughly 10–20 US cents per tailored CV with the default model). For each job you get a fit score, what matches, gaps to consider, what was changed, and the tailored CV as **Word (.docx)** or a printable page you can save as PDF.
-
-The tailoring only reorders, rewords and emphasises what's already in your CV. It never invents jobs, dates, qualifications or skills. Requirements you don't show are listed as gaps for you to decide about. Read each CV before you send it.
 
 ## Where it searches
 
@@ -91,17 +72,11 @@ Job sites sometimes limit automated searches. If one reports a problem (shown ab
 
 ## Your data
 
-- Everything stays on your computer in `data/jobfinder.db` (profile, search history, jobs seen, tailored CVs).
-- Job sites only receive your search terms and location.
-- Your CV is sent to the Claude API only when you use **Read my CV with AI** or **Tailor automatically**. **Copy for Claude** sends nothing itself; it only puts the message on your clipboard.
+- Everything stays on your computer in `data/jobfinder.db` (profile, CV, search history, jobs seen).
+- Job sites only receive your search terms and location. Your CV isn't sent anywhere.
 
-## Settings (`.env` file)
+## Settings
 
-| Setting | Default | What it does |
-|---|---|---|
-| `ANTHROPIC_API_KEY` | none | Your Claude API key (the app writes this for you). |
-| `CLAUDE_MODEL` | `claude-opus-5-5` | Which Claude model reads and tailors your CV. |
-| `CLAUDE_EFFORT` | `medium` | How much the model thinks: `low`, `medium` or `high`. |
-| `JOBFINDER_PORT` | `8765` | The port the app runs on. |
+The app runs on port 8765. To use another one, set the environment variable `JOBFINDER_PORT` before you start it.
 
 If you keep the folder somewhere with a very long path, some components can fail to load. The `.bat` launcher avoids this by putting its Python environment in `%LOCALAPPDATA%\JobFinder`.

@@ -35,23 +35,20 @@ VISITOR_ID = re.compile(r"[0-9a-f]{32}")  # also used as a file name, so nothing
 MAX_BODY = 64 * 1024
 MAX_COPY_BYTES = 2 * 1024 * 1024
 
-# Everything a visitor may do. Not listed, on purpose: shutting the app down, API keys, uploading
-# a CV, and AI tailoring. (Pasting a CV goes through PUT /api/profile, which refuses it itself.)
+# Everything a visitor may do. Not listed, on purpose: shutting the app down and uploading a CV.
+# (Pasting a CV goes through PUT /api/profile, which refuses it itself.)
 ALLOWED = [(method, re.compile(pattern)) for method, pattern in (
     ("GET", r"/"),
     ("HEAD", r"/"),
     ("GET", r"/static/.+"),
-    ("GET", r"/api/(meta|profile|searches|history|jobs|tailored)"),
+    ("GET", r"/api/(meta|profile|searches|history|jobs)"),
     ("GET", r"/api/search/\d+"),
     ("GET", r"/api/jobs/\w+"),
-    ("GET", r"/api/tailored/\d+(/docx|/view)?"),
     ("PUT", r"/api/profile"),
     ("POST", r"/api/search"),
     ("POST", r"/api/search/\d+/cancel"),
     ("POST", r"/api/jobs/\w+/status"),
-    ("POST", r"/api/claude-prompt"),
     ("POST", r"/api/history/clear"),
-    ("DELETE", r"/api/tailored/\d+"),
 )]
 
 

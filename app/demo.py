@@ -1,5 +1,5 @@
 """Demo mode (`python -m app --demo`): a fictional candidate and made-up jobs, so anyone can try the app
-in seconds. Searches return sample results without going online, and AI features are off."""
+in seconds. Searches return sample results without going online."""
 from __future__ import annotations
 
 import random
@@ -148,7 +148,7 @@ def _job(row: tuple) -> dict:
 
 
 def seed() -> None:
-    """Fill an empty database with the demo profile, two earlier searches, some applications and a tailored CV."""
+    """Fill an empty database with the demo profile, two earlier searches and some applications."""
     db.init()
     db.save_profile(PROFILE)
     now = datetime.now(timezone.utc)
@@ -183,7 +183,6 @@ def seed() -> None:
     for job in jobs:
         if job["title"] in ("IT Support Intern", "Cloud & IT Infrastructure Co-op"):
             db.set_job_status(job["id"], "saved", at=ago(hours=2))
-    db.save_tailored(jobs[0]["id"], TAILORED)
 
 
 NEARBY = ("Ottawa", "Kanata", "Gatineau")
@@ -209,33 +208,3 @@ def search_boards(sites, term, location, distance, country, hours, results, remo
 def fetch_company(url, profile, hours):
     time.sleep(random.uniform(*DELAY))
     return [_job(JOBS[0])]
-
-
-TAILORED = {
-    "fit_score": 82,
-    "fit_summary": "Strong fit: your Python, SQL and Git experience and your co-op program match the core requirements. "
-                   "Java is listed on your CV but not shown in any project.",
-    "matched_requirements": ["Co-op program: BSc Computer Science (Co-op), Carleton",
-                             "Python: automation script at the Tech Centre",
-                             "Git and Docker: homelab and Campus Eats project", "REST APIs: Campus Eats (React + Flask)"],
-    "gaps": ["PostgreSQL query tuning", "A Java project"],
-    "changes": ["Led with the Python automation and REST API work", "Moved Projects above the help-desk bullets",
-                "Used the posting's wording: 'REST APIs', 'CI'"],
-    "cv": {
-        "name": "Jordan Rivera", "headline": "Software Developer Co-op Candidate",
-        "contact": ["Ottawa, ON", "jordan.rivera@example.com", "github.com/jordan-rivera-demo"],
-        "summary": "Computer Science co-op student who builds and ships small web services: a React + Flask app with 300 "
-                   "weekly users and Python automation that saves my team 5 hours a week.",
-        "skills": ["Python", "SQL", "REST APIs", "Git", "Docker", "Linux", "Java", "JavaScript", "React"],
-        "experience": [{"title": "IT Help Desk Assistant", "company": "Carleton Student Tech Centre", "location": "Ottawa, ON",
-                        "dates": "Sep 2025 – Present",
-                        "bullets": ["Automated laptop loan tracking with a Python script, saving 5 hours a week",
-                                    "Resolved 40+ hardware, network and account tickets a week"]}],
-        "education": [{"degree": "BSc Computer Science (Co-op)", "institution": "Carleton University", "location": "Ottawa",
-                       "dates": "Expected 2028", "details": []}],
-        "certifications": [],
-        "extra_sections": [{"heading": "Projects", "items": [
-            "Campus Eats: REST API in Flask with a React front end; 300 weekly users",
-            "Homelab: Docker, Linux and a self-hosted Git server with CI on a Raspberry Pi"]}],
-    },
-}

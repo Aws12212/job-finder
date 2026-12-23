@@ -38,7 +38,7 @@ def extract_text(filename: str, data: bytes) -> str:
 
 
 def heuristic_skills(cv_text: str) -> list[str]:
-    """Without AI: pull items from a 'Skills' section, if there is one."""
+    """Pull items from a 'Skills' section, if there is one."""
     m = re.search(r"(?im)^\s*(?:technical\s+|core\s+|key\s+)?skills[^\n]*\n(.{0,1500}?)(?:\n\s*\n[A-Z][A-Za-z ]{2,30}\n|\Z)",
                   cv_text, re.S)
     if not m:
