@@ -1,4 +1,6 @@
 """The public demo: visitors are kept apart, and only safe requests get through."""
+import threading
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -40,6 +42,23 @@ def site(tmp_path, monkeypatch, clock):
     return visit
 
 
+@pytest.fixture
+def finish_searches(monkeypatch):
+    """Searches keep running until the test sets this event, however fast or slow the computer is."""
+    event = threading.Event()
+
+    def held(fetch):
+        def wait_then_fetch(*args):
+            event.wait(10)
+            return fetch(*args)
+        return wait_then_fetch
+
+    for name in ("search_boards", "fetch_company"):
+        monkeypatch.setattr(demo, name, held(getattr(demo, name)))
+    yield event
+    event.set()
+
+
 def titles(browser):
     return browser.get("/api/profile").json()["titles"]
 
@@ -62,8 +81,7 @@ def test_visitors_never_see_each_others_changes(site):
     assert titles(site()) == demo.PROFILE["titles"]  # nor does anyone who comes later
 
 
-def test_visitors_can_search_at_the_same_time(site, monkeypatch):
-    monkeypatch.setattr(demo, "DELAY", (0.1, 0.1))
+def test_visitors_can_search_at_the_same_time(site, finish_searches):
     ana, ben = site(), site()
     ben.put("/api/profile", json={"titles": ["Mobile"]})
     ana_search = ana.post("/api/search", json={"period": "week"}).json()["search_id"]
@@ -73,6 +91,7 @@ def test_visitors_can_search_at_the_same_time(site, monkeypatch):
 
     ben.post(f"/api/search/{ben_search}/cancel", json={})
     assert wait_until_done(ben, ben_search)["search"]["status"] == "cancelled"
+    finish_searches.set()
     assert wait_until_done(ana, ana_search)["search"]["status"] == "done"
     assert ana.get("/api/jobs").json()["jobs"]
 
@@ -175,12 +194,13 @@ def test_when_full_the_least_recently_used_copy_goes(site):
     assert titles(browsers[0]) == demo.PROFILE["titles"]
 
 
-def test_a_copy_is_not_deleted_while_its_search_runs(site, clock, monkeypatch):
-    monkeypatch.setattr(demo, "DELAY", (0.1, 0.1))
+def test_a_copy_is_not_deleted_while_its_search_runs(site, clock, finish_searches):
     ana, ben = site(), site()
     search_id = ana.post("/api/search", json={"period": "week"}).json()["search_id"]
     clock.now += 4000
     titles(ben)
+    assert ana.get(f"/api/search/{search_id}").json()["progress"]["status"] == "running"
+    finish_searches.set()
     assert wait_until_done(ana, search_id)["search"]["status"] == "done"
 
 
