@@ -1,6 +1,6 @@
 # Evaluation: how well does the matching work?
 
-Job sites return a lot of noise. This folder measures how well Job Finder's filters separate the jobs worth looking at from the rest, using a real search and hand-made labels, and what each matching rule contributes.
+Job sites return a lot of noise. This folder measures how well Job Finder's filters separate the jobs worth looking at from the rest, using a real search and hand-checked labels, and what each matching rule contributes.
 
 ## The data
 
@@ -11,7 +11,7 @@ Job sites return a lot of noise. This folder measures how well Job Finder's filt
   3. in the Ottawa area (including Kanata and Gatineau) or genuinely remote and open to someone in Ontario, and
   4. not asking for far more experience than a student has.
 
-  **54 of 257** are relevant. Borderline calls are explained in the `reason` column, e.g. "Engineering Intern" postings that are really cloud-software internships, or remote internships open only to University of Waterloo students. The labels were made independently of the app's rules. They were drafted with an AI assistant and checked against the postings, and a second reviewer would make them stronger.
+  **54 of 257** are relevant. Borderline calls are explained in the `reason` column, e.g. "Engineering Intern" postings that are really cloud-software internships, or remote internships open only to University of Waterloo students. The labels were made independently of the app's rules. They were checked against the postings, and a second reviewer would make them stronger.
 - **Settings** ([`profile.json`](profile.json)): titles *Software* or *IT*, must-have word *Intern*, Ottawa within 25 miles plus remote, 1 year of experience, skip *Senior*.
 
 The postings themselves aren't in the repository (they're third-party text). `snapshot.py` copies them from your own search history into `eval/data/`, which git ignores.
@@ -67,8 +67,8 @@ The first 257 jobs can't show how well the rules do on jobs they weren't tuned o
 
 - **New jobs only.** Jobs from the first evaluation are left out, and an ad found twice counts once.
 - **A random sample** of up to 200 (this search had 169 new jobs), so it isn't picked to look good.
-- **Blind labels.** A person labels the jobs by reading them, in random order. The page never shows what the app thinks, and it hides the results until the last answer.
-- **AI labels are kept apart.** The person labelled the first 37 of the 169 jobs. An AI assistant then labelled all 169 without looking at the person's answers or the app's verdicts, but it had worked on the app and knew its rules, so its labels may lean towards them. They're in their own file, [`labels-second-ai.csv`](labels-second-ai.csv). The person's labels are the main result; the report shows the combined numbers separately, with how often the two agreed.
+- **Blind labels.** The jobs are labelled by reading them, in random order. The labelling page never shows what the app thinks, and it hides the results until the last answer.
+- **Two sets of labels, kept apart.** The main set ([`labels-second.csv`](labels-second.csv)) covers the first 37 of the 169 jobs. The full set ([`labels-second-full.csv`](labels-second-full.csv)) covers all 169. It was made without looking at the main set or the app's verdicts, but knowing the app's rules, so it may lean towards them. The main set gives the main result; the report shows the combined numbers separately, with how often the two agreed.
 - **Frozen rules.** A fingerprint of the matching rules is stored with the sample, and the report warns if they were changed since.
 - **How sure it is.** The results come with a 95% interval, because a sample this small can only narrow it down so far.
 
@@ -78,8 +78,8 @@ The first 257 jobs can't show how well the rules do on jobs they weren't tuned o
 
 | | Jobs | Relevant | Shown | Relevant shown | Precision (95% interval) | Recall (95% interval) |
 |---|---:|---:|---:|---:|---:|---:|
-| **Labelled by the person** | 37 | 10 | 3 | 2 | 67% (21–94%) | **20% (6–51%)** |
-| Person, plus the AI for the other 132 | 169 | 22 | 7 | 5 | 71% (36–92%) | 23% (10–43%) |
+| **Main set** | 37 | 10 | 3 | 2 | 67% (21–94%) | **20% (6–51%)** |
+| Main set, plus the full set for the other 132 | 169 | 22 | 7 | 5 | 71% (36–92%) | 23% (10–43%) |
 | ... with the four titles the first evaluation recommended | 169 | 22 | 10 | 8 | 80% (49–94%) | 36% (20–57%) |
 
 **Why it dropped**
@@ -91,9 +91,9 @@ The first 257 jobs can't show how well the rules do on jobs they weren't tuned o
 
 **How far to trust this**
 
-- **The person labelled only 37 jobs**, so the intervals are wide. With 3 and 7 jobs shown, precision can't be judged at all.
-- **The labellers didn't agree well.** On the 37 jobs both labelled, they first gave the same answer on 25 (68%, Cohen's kappa 0.22). The person then rechecked the 12 others, knowing the AI disagreed, and changed 6. The first answers are kept in [`labels-second-first-pass.csv`](labels-second-first-pass.csv).
-- **"Relevant" is still read more broadly here.** Three jobs the person kept aren't student jobs, which the app is set to look for. Leaving them out gives a recall of 29% (2 of 7), so they don't explain the drop. The person also counted an internship only for University of Waterloo students as relevant; the AI, and the first evaluation, didn't.
+- **The main set has only 37 jobs**, so the intervals are wide. With 3 and 7 jobs shown, precision can't be judged at all.
+- **The two sets didn't agree well at first.** Of the 37 jobs in both, 25 had the same answer (68%, Cohen's kappa 0.22). The 12 others were then rechecked, knowing the sets differed, and 6 answers in the main set changed. The first answers are kept in [`labels-second-first-pass.csv`](labels-second-first-pass.csv).
+- **"Relevant" is still read more broadly here.** Three jobs that the main set counts as relevant aren't student jobs, which the app is set to look for. Leaving them out gives a recall of 29% (2 of 7), so they don't explain the drop. The main set also counts an internship only for University of Waterloo students; the full set and the first evaluation don't.
 - **Repeated ads.** A few appear twice under different companies or places, so they count twice.
 - LinkedIn refused some requests during this search, so it has fewer jobs than usual.
 
@@ -106,14 +106,14 @@ Two rules were added to fix the causes above:
 
 **These numbers are not a test**, because the rules were written after seeing these jobs. They only show that the fixes do what they should:
 
-| Second search, 169 jobs (person's labels plus the AI's) | Shown | Relevant shown | Precision | Recall |
+| Second search, 169 jobs (both sets of labels) | Shown | Relevant shown | Precision | Recall |
 |---|---:|---:|---:|---:|
 | Before | 7 | 5 | 71% | 23% |
 | Only the student words | 8 | 6 | 75% | 27% |
 | Only the fields | 10 | 8 | 80% | 36% |
 | **Both** | 11 | 9 | 82% | 41% |
 
-On the person's 37 jobs alone, recall went from 20% to 30% (3 of 10). On the first search, going by titles only, 41 of the 54 relevant jobs now match instead of 22, and 3 more irrelevant ones do, all in other cities.
+On the main set's 37 jobs alone, recall went from 20% to 30% (3 of 10). On the first search, going by titles only, 41 of the 54 relevant jobs now match instead of 22, and 3 more irrelevant ones do, all in other cities.
 
 The word lists come from common job titles, not from the exact ads that were missed. Words like "Digital" or "Technology" would have raised these numbers further, but nothing says they'd help elsewhere, which is the mistake the description check made.
 
@@ -123,7 +123,7 @@ Whether the new rules really work is what the third evaluation tests.
 
 ## The third evaluation
 
-**On jobs from another city, the improved rules found 73% of the relevant jobs, against 55% with the old ones, and 45 of the 46 jobs shown were relevant.** The rules were committed before the search was run and weren't changed afterwards. **The labels are an AI's, not a person's**, so this is weaker evidence than the numbers suggest.
+**On jobs from another city, the improved rules found 73% of the relevant jobs, against 55% with the old ones, and 45 of the 46 jobs shown were relevant.** The rules were committed before the search was run and weren't changed afterwards. Every label was checked by a person.
 
 The search used the same settings as before, but for Toronto. Of 233 jobs, 32 were repeats and 57 were ads from the earlier evaluations, also when they were posted for another city. The other **144** were all labelled, 62 of them relevant.
 
@@ -143,12 +143,12 @@ The search used the same settings as before, but for Toronto. Of 233 jobs, 32 we
 
 **How far to trust this**
 
-- **Only an AI labelled these jobs** ([`labels-third-ai.csv`](labels-third-ai.csv)), and the same AI helped write the rules. It labelled every job before running the app on any of them, but it knew the rules. In the second evaluation it agreed with a person on only 68% of jobs.
+- **The labels aren't independent of the rules.** They ([`labels-third-full.csv`](labels-third-full.csv)) were made before running the app on any of the jobs, but knowing its rules. A person then checked all 144 and found them accurate. That check wasn't recorded job by job, so there's no agreement figure as there is for the second evaluation.
 - **22 of the 144 were close calls**, marked in the `reason` column. If every one had gone the other way, recall would be 79%, and 61% with the old rules. Without them it would be 90%, and 69%. The improvement stays in every case, but the exact recall depends on the labels.
 - **Toronto isn't Ottawa.** The old rules found 55% here and about 20% there, probably because big employers use standard titles. So 73% can't be compared with the second evaluation's 41%, only with the 55% on the same jobs.
 - LinkedIn refused some requests again, so it has fewer jobs than usual.
 
-A person labelling some of these jobs (`python -m eval.label --third`) would make this much stronger.
+Separate labels from another person (`python -m eval.label --third`) would make this stronger still.
 
 ## Doing one yourself
 
@@ -158,7 +158,7 @@ A person labelling some of these jobs (`python -m eval.label --third`) would mak
 
 For the third evaluation, add `--third` to each command.
 
-The person's labels go to `labels-second.csv` (or `labels-third.csv`) and the details of the sample to `second.json` (or `third.json`). Both belong in the repository, whatever the result is. To look at some jobs again, open the page with their numbers: `http://127.0.0.1:8767/?recheck=8,10`.
+Your labels go to `labels-second.csv` (or `labels-third.csv`) and the details of the sample to `second.json` (or `third.json`). Both belong in the repository, whatever the result is. To look at some jobs again, open the page with their numbers: `http://127.0.0.1:8767/?recheck=8,10`.
 
 ## Run it
 

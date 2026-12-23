@@ -115,16 +115,16 @@ def uncertainty(result: dict, total_relevant: int) -> str:
 
 
 def agreement(one: dict, other: dict) -> str:
-    """How often two people (or a person and an AI) gave the same job the same label."""
+    """How often two sets of labels give the same job the same answer."""
     shared = one.keys() & other.keys()
     if not shared:
-        return "No job was labelled by both."
+        return "No job is in both sets."
     same = sum(one[i] == other[i] for i in shared)
     share = [sum(labels[i] for i in shared) / len(shared) for labels in (one, other)]
     by_chance = share[0] * share[1] + (1 - share[0]) * (1 - share[1])
     # Cohen's kappa: mostly irrelevant jobs would make even two careless labellers agree often.
     kappa = f"{(same / len(shared) - by_chance) / (1 - by_chance):.2f}" if by_chance < 1 else "undefined"
-    return (f"Both labelled {len(shared)} jobs and agreed on {same} ({same / len(shared):.0%}). Cohen's kappa: {kappa} "
+    return (f"The two sets share {len(shared)} jobs and agreed on {same} ({same / len(shared):.0%}). Cohen's kappa: {kappa} "
             "(0 is no better than chance, 1 is full agreement).")
 
 
@@ -143,40 +143,40 @@ def second_results(jobs: dict, relevant: dict, profile: dict, markdown: bool) ->
 def report_second(markdown: bool = False) -> str:
     """The second evaluation, with the settings the first one ended up recommending.
 
-    The person's labels are the result. If an AI labelled the jobs too, a second result adds its labels for the
-    jobs the person didn't get to, along with how often the two agreed.
+    The main labels are the result. If there's a full set too, a second result adds its labels for the jobs
+    the main set doesn't cover, along with how often the two agreed.
     """
-    if not second.AI_LABELS.exists():
+    if not second.FULL_LABELS.exists():
         jobs, relevant, profile = load(second.JOBS, second.LABELS, HERE / "profile.json")
-        by_ai = {}
+        in_full = {}
     else:
-        jobs, by_ai, profile = load(second.JOBS, second.AI_LABELS, HERE / "profile.json")
+        jobs, in_full, profile = load(second.JOBS, second.FULL_LABELS, HERE / "profile.json")
         relevant = {row["id"]: row["relevant"] == "1" for row in second.read_labels(second.LABELS) if row["id"] in jobs}
     info = json.loads(second.INFO.read_text(encoding="utf-8"))
     profile = {**profile, "location": info["search"].get("location") or profile["location"]}
-    by_person = {i: job for i, job in jobs.items() if i in relevant}
-    parts = [f"{len(by_person)} jobs not used in an earlier evaluation, {sum(relevant.values())} labelled relevant."
-             if by_person else "No person has labelled these jobs yet, so this rests on an AI's labels alone."]
+    in_main = {i: job for i, job in jobs.items() if i in relevant}
+    parts = [f"{len(in_main)} jobs not used in an earlier evaluation, {sum(relevant.values())} labelled relevant."
+             if in_main else "There's one set of labels for these jobs, the full one."]
     if info["search"].get("incomplete"):
         parts.append(f"Note: {', '.join(info['search']['incomplete'])} refused some requests during this search, "
                      "so there are fewer jobs from there than usual.")
     if info["rules"] != second.rules_fingerprint():
         parts.append("WARNING: the matching rules changed after these jobs were chosen. If that was because of these\n"
                      "jobs, this no longer shows how the rules do on jobs they haven't seen.")
-    if by_person:
-        parts.append(second_results(by_person, relevant, profile, markdown))
-    if by_ai:
-        combined = {**by_ai, **relevant}
-        # Rechecking the jobs they disagreed on brings them closer, so agreement is measured on the first answers.
+    if in_main:
+        parts.append(second_results(in_main, relevant, profile, markdown))
+    if in_full:
+        combined = {**in_full, **relevant}
+        # Rechecking the jobs the sets disagreed on brings them closer, so agreement is measured on the first answers.
         before = {row["id"]: row["relevant"] == "1" for row in second.read_labels(second.FIRST_PASS)}
         changed = sum(relevant.get(i) != label for i, label in before.items())
-        parts.append(f"With an AI's labels for the {'other ' if by_person else ''}{len(jobs) - len(by_person)} jobs "
+        parts.append(f"With the full set's labels for the {'other ' if in_main else ''}{len(jobs) - len(in_main)} jobs "
                      f"({len(jobs)} jobs, {sum(combined.values())} relevant)")
-        if by_person:
-            parts.append(agreement(before or relevant, by_ai))
+        if in_main:
+            parts.append(agreement(before or relevant, in_full))
         parts.append(second_results(jobs, combined, profile, markdown))
         if before:
-            parts.insert(1, f"The person rechecked the jobs where an AI disagreed, and changed {changed} answers.")
+            parts.insert(1, f"The jobs where the two sets disagreed were rechecked, which changed {changed} answers.")
     return "\n\n".join(parts)
 
 

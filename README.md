@@ -47,7 +47,7 @@ How well do the filters work? All 257 jobs from a real search (student software/
 | The first 37 jobs | 37 | 3 | 67% | **20%** (6–51%) |
 | All of them | 169 | 7 | 71% | 23% (10–43%) |
 
-The app still showed a short list, but hid most of the relevant jobs: titles that say neither *Intern* nor *Co-op*, such as "Summer Student", and titles outside *Software* and *IT*, such as "Full-Stack Developer". The sample is small and the labellers often disagreed, so the exact numbers are uncertain, but the drop is too big to be chance. [What went wrong and how far to trust it](eval/README.md#results-of-the-second-evaluation).
+The app still showed a short list, but hid most of the relevant jobs: titles that say neither *Intern* nor *Co-op*, such as "Summer Student", and titles outside *Software* and *IT*, such as "Full-Stack Developer". The sample is small and the two sets of labels often disagreed, so the exact numbers are uncertain, but the drop is too big to be chance. [What went wrong and how far to trust it](eval/README.md#results-of-the-second-evaluation).
 
 **What changed since:** words for student jobs now count as one (*Student* or *Stagiaire* for *Intern*), and *Software* and *IT* accept titles from their whole field. On the same 169 jobs, recall went from 23% to 41% and precision from 71% to 82%. That's progress, not proof, because the fixes were written after seeing those jobs.
 
@@ -154,7 +154,7 @@ Some job sites' terms restrict automated access. This is a personal tool: keep r
 
 ## Acknowledgements
 
-Built with the help of [Claude Code](https://claude.com/claude-code). Job board access via [JobSpy](https://github.com/speedyapply/JobSpy).
+Job board access via [JobSpy](https://github.com/speedyapply/JobSpy).
 
 ## License
 

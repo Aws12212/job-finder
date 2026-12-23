@@ -20,9 +20,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 JOBS = HERE / "data" / "second.jsonl"  # third-party text: stays out of git
 INFO = HERE / "second.json"
-LABELS = HERE / "labels-second.csv"  # made by a person
-FIRST_PASS = HERE / "labels-second-first-pass.csv"  # the person's answers before rechecking some of them
-AI_LABELS = HERE / "labels-second-ai.csv"  # made by an AI assistant, kept apart from the person's
+LABELS = HERE / "labels-second.csv"  # the main set
+FIRST_PASS = HERE / "labels-second-first-pass.csv"  # the main set before some answers were rechecked
+FULL_LABELS = HERE / "labels-second-full.csv"  # a set that covers every job, kept apart from the main one
 FIRST_LABELS = HERE / "labels.csv"
 EARLIER_LABELS = [FIRST_LABELS]  # jobs that can't be used again
 RULES = (HERE.parent / "app" / "matching.py", HERE.parent / "app" / "sources" / "common.py")
@@ -36,13 +36,14 @@ _SUFFIX = re.compile(r"\b(incorporated|inc|corporation|corp|limited|ltd|llc|plc|
 
 def use(name: str) -> None:
     """Work on another evaluation ("second" or "third"): each has its own files."""
-    global JOBS, INFO, LABELS, FIRST_PASS, AI_LABELS, EARLIER_LABELS
+    global JOBS, INFO, LABELS, FIRST_PASS, FULL_LABELS, EARLIER_LABELS
     order = ["second", "third"]
     JOBS, INFO = HERE / "data" / f"{name}.jsonl", HERE / f"{name}.json"
     LABELS = HERE / f"labels-{name}.csv"
-    FIRST_PASS, AI_LABELS = HERE / f"labels-{name}-first-pass.csv", HERE / f"labels-{name}-ai.csv"
-    # The AI's files cover whole samples; a person may have labelled only part of one.
-    EARLIER_LABELS = [FIRST_LABELS, *(HERE / f"labels-{n}{kind}.csv" for n in order[:order.index(name)] for kind in ("", "-ai"))]
+    FIRST_PASS, FULL_LABELS = HERE / f"labels-{name}-first-pass.csv", HERE / f"labels-{name}-full.csv"
+    # The full sets cover whole samples; a main set may cover only part of one.
+    earlier = order[:order.index(name)]
+    EARLIER_LABELS = [FIRST_LABELS, *(HERE / f"labels-{n}{kind}.csv" for n in earlier for kind in ("", "-full"))]
 
 
 def city() -> str:

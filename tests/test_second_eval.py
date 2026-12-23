@@ -22,7 +22,7 @@ def files(tmp_path, monkeypatch):
     monkeypatch.setattr(second, "JOBS", tmp_path / "data" / "second.jsonl")
     monkeypatch.setattr(second, "INFO", tmp_path / "second.json")
     monkeypatch.setattr(second, "LABELS", tmp_path / "labels-second.csv")
-    monkeypatch.setattr(second, "AI_LABELS", tmp_path / "labels-second-ai.csv")
+    monkeypatch.setattr(second, "FULL_LABELS", tmp_path / "labels-second-full.csv")
     monkeypatch.setattr(second, "FIRST_PASS", tmp_path / "labels-second-first-pass.csv")
     monkeypatch.setattr(second, "FIRST_LABELS", tmp_path / "labels.csv")
     monkeypatch.setattr(second, "EARLIER_LABELS", [second.FIRST_LABELS])
@@ -73,7 +73,7 @@ def test_the_third_evaluation_has_its_own_files_and_leaves_out_both_earlier_ones
     second.take_sample([job(n) for n in range(60)], SEARCH, seed=1)
     label.save_label(label.load_jobs()[0], True, "")
     mine = label.load_jobs()[0]
-    with second.AI_LABELS.open("w", encoding="utf-8", newline="") as f:
+    with second.FULL_LABELS.open("w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, second.COLUMNS, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(j for j in label.load_jobs() if j is not mine)
@@ -95,7 +95,7 @@ def test_the_report_uses_the_city_that_was_searched(files):
     # Found by the remote search, but an office job: only fine near the searched city.
     office = [{**job(n, location="Toronto, ON", description="In the office."), "is_remote": 1} for n in range(60)]
     second.take_sample(office, away)
-    write_ai_labels([True] * 60)
+    write_full_labels([True] * 60)
     text = evaluate.report_second()
     assert "Recall: 100% (60 of 60)" in text
     assert "Without both of those (the rules before)" in text
@@ -184,24 +184,24 @@ def test_a_site_that_refused_requests_is_mentioned(files):
     assert "Note: linkedin refused some requests" in page.get("/api/results").json()["text"]
 
 
-# ---------- labels made by an AI ----------
+# ---------- the full set of labels ----------
 
-def write_ai_labels(relevant):
-    with second.AI_LABELS.open("w", encoding="utf-8", newline="") as f:
+def write_full_labels(relevant):
+    with second.FULL_LABELS.open("w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, second.COLUMNS)
         writer.writeheader()
         writer.writerows({"id": f"id{n}", "relevant": "1" if yes else "0"} for n, yes in enumerate(relevant))
 
 
-def test_the_persons_labels_come_first_and_win_over_the_ais(page):
-    for n in range(20):  # the person stopped after 20 of the 60: 10 relevant, 10 not
+def test_the_main_labels_come_first_and_win_over_the_full_set(page):
+    for n in range(20):  # the main set stops after 20 of the 60: 10 relevant, 10 not
         page.post("/api/label", json={"id": f"id{n}", "relevant": n < 10})
-    write_ai_labels([n < 5 or n >= 50 for n in range(60)])  # calls 5 to 9 irrelevant, and adds 50 to 59
-    alone, combined = evaluate.report_second().split("With an AI's labels for the other 40 jobs")
+    write_full_labels([n < 5 or n >= 50 for n in range(60)])  # calls 5 to 9 irrelevant, and adds 50 to 59
+    alone, combined = evaluate.report_second().split("With the full set's labels for the other 40 jobs")
 
     assert "20 jobs not used in an earlier evaluation, 10 labelled relevant." in alone
     assert "Precision: 50% (10 of 20)" in alone
-    assert "(60 jobs, 20 relevant)" in combined  # the person's 10, not the AI's 5, plus the AI's 10
+    assert "(60 jobs, 20 relevant)" in combined  # the main set's 10, not the full set's 5, plus the full set's 10
     assert "Precision: 33% (20 of 60)" in combined
     assert "agreed on 15 (75%). Cohen's kappa: 0.50" in combined
 
@@ -210,8 +210,8 @@ def test_agreement_is_measured_before_the_recheck(page):
     for n in range(20):
         page.post("/api/label", json={"id": f"id{n}", "relevant": n < 10})
     second.FIRST_PASS.write_bytes(second.LABELS.read_bytes())
-    write_ai_labels([n < 5 for n in range(60)])
-    for n in range(5, 10):  # after seeing where they differ, the person agrees with the AI everywhere
+    write_full_labels([n < 5 for n in range(60)])
+    for n in range(5, 10):  # after a recheck, the main set agrees with the full one everywhere
         page.post("/api/label", json={"id": f"id{n}", "relevant": False})
     text = evaluate.report_second()
     assert "20 jobs not used in an earlier evaluation, 5 labelled relevant." in text
@@ -219,22 +219,22 @@ def test_agreement_is_measured_before_the_recheck(page):
     assert "agreed on 15 (75%)" in text
 
 
-def test_the_ais_labels_never_reach_the_labelling_page(page):
-    write_ai_labels([True] * 60)
+def test_the_full_set_never_reaches_the_labelling_page(page):
+    write_full_labels([True] * 60)
     assert all(j["relevant"] is None for j in page.get("/api/jobs").json())
     assert page.get("/api/results").status_code == 409
 
 
-def test_a_result_without_a_persons_labels_says_so(page):
-    write_ai_labels([n < 30 for n in range(60)])
+def test_a_result_with_only_the_full_set_says_so(page):
+    write_full_labels([n < 30 for n in range(60)])
     text = evaluate.report_second()
-    assert text.startswith("No person has labelled these jobs yet")
-    assert "With an AI's labels for the 60 jobs (60 jobs, 30 relevant)" in text
+    assert text.startswith("There's one set of labels for these jobs")
+    assert "With the full set's labels for the 60 jobs (60 jobs, 30 relevant)" in text
     assert "kappa" not in text
 
 
-def test_an_unfinished_ai_file_is_refused(page):
-    write_ai_labels([True] * 59)
+def test_an_unfinished_full_set_is_refused(page):
+    write_full_labels([True] * 59)
     with pytest.raises(SystemExit, match="1 jobs in the snapshot have no label"):
         evaluate.report_second()
 
@@ -243,7 +243,7 @@ def test_an_unfinished_ai_file_is_refused(page):
     ({"a": True, "b": False}, {"a": True, "b": False, "c": True}, "agreed on 2 (100%). Cohen's kappa: 1.00"),
     ({"a": True, "b": False}, {"a": False, "b": True}, "agreed on 0 (0%). Cohen's kappa: -1.00"),
     ({"a": False}, {"a": False}, "kappa: undefined"),
-    ({"a": True}, {"b": True}, "No job was labelled by both."),
+    ({"a": True}, {"b": True}, "No job is in both sets."),
 ])
 def test_agreement(one, other, text):
     assert text in evaluate.agreement(one, other)
