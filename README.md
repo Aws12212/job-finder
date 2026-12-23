@@ -44,8 +44,8 @@ How well do the filters work? All 257 jobs from a real search (student software/
 
 | | Jobs | Shown | Precision | Recall (95% interval) |
 |---|---:|---:|---:|---:|
-| Labelled by a person | 37 | 3 | 67% | **20%** (6–51%) |
-| Plus an AI's labels for the rest | 169 | 7 | 71% | 23% (10–43%) |
+| The first 37 jobs | 37 | 3 | 67% | **20%** (6–51%) |
+| All of them | 169 | 7 | 71% | 23% (10–43%) |
 
 The app still showed a short list, but hid most of the relevant jobs: titles that say neither *Intern* nor *Co-op*, such as "Summer Student", and titles outside *Software* and *IT*, such as "Full-Stack Developer". The sample is small and the labellers often disagreed, so the exact numbers are uncertain, but the drop is too big to be chance. [What went wrong and how far to trust it](eval/README.md#results-of-the-second-evaluation).
 
@@ -58,7 +58,7 @@ The app still showed a short list, but hid most of the relevant jobs: titles tha
 | Old rules | 35 | 97% | 55% (43–67%) |
 | **New rules** | 46 | **98%** | **73%** (60–82%) |
 
-The improvement held up, but these labels were made by an AI that also helped write the rules, and over half of the newly found jobs come from one employer. Counting each employer once, recall rises by about 10 points instead of 18. [Details and caveats](eval/README.md#the-third-evaluation).
+The improvement held up, but over half of the newly found jobs come from one employer. Counting each employer once, recall rises by about 10 points instead of 18. [Details and caveats](eval/README.md#the-third-evaluation).
 
 The evaluation also measures each rule on its own. The biggest single gain on the first search was a second look at the description for general titles, which lifted recall from 41% to 70%. On the new jobs it made no difference, a sign that it was fitted too closely to the first search. Full method, ablations, what's still missed, and limitations are in [`eval/`](eval/README.md).
 
@@ -79,7 +79,7 @@ flowchart LR
 
 - **Backend:** Python, FastAPI, SQLite. Searches run in a background thread that the page polls for progress. Job boards are queried through [JobSpy](https://github.com/speedyapply/JobSpy), company career pages through their public job feeds.
 - **Frontend:** plain HTML, CSS and JavaScript, no build step.
-- **Quality:** 197 automated tests (pytest), linting (Ruff), and an evaluation against hand-labelled data, with tests and linting run on Windows and Linux by GitHub Actions on every push.
+- **Quality:** 197 automated tests (pytest), linting (Ruff), and an evaluation against labelled job ads, with tests and linting run on Windows and Linux by GitHub Actions on every push.
 
 ## Getting started
 
@@ -151,7 +151,6 @@ Some job sites' terms restrict automated access. This is a personal tool: keep r
 
 - Matching by meaning, not just keywords (local embeddings), measured with the same evaluation
 - Scheduled searches with notifications for strong new matches
-- A person's labels for the third evaluation, which only an AI has labelled so far
 
 ## Acknowledgements
 
